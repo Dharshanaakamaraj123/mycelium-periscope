@@ -881,11 +881,17 @@ export class MenuManager {
 
     ctx.fillStyle = '#3be8d0';
     ctx.font = '500 14px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText('Phase 6 Scout Movement Active — Collision & Physics Unlock in Phase 7.', cx, y + 134);
+    ctx.fillText(
+      lvl.status === 'playable'
+        ? 'Chamber Ready — Redirect optical beams, awaken hyphae bridges, and unseal the Exit Portal.'
+        : 'Chamber layout unlocks in a later development phase.',
+      cx,
+      y + 134
+    );
 
     ctx.fillStyle = '#7e96aa';
     ctx.font = '400 13px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText('Move with WASD/Arrows, hold Shift to Sneak, press F to toggle Biolume Lantern.', cx, y + 164);
+    ctx.fillText('Move with WASD/Arrows, rotate prisms with Q/E, hold Shift to Sneak, Tab/C to Peek.', cx, y + 164);
     ctx.restore();
 
     if (this.onEnterChamber) {

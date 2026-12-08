@@ -1,7 +1,7 @@
 /**
  * Application entry point for Mycelium Periscope.
- * Phase 8: Integrates Camera (follow, boundary clamp, Periscope Peek, screen shake) and
- * Renderer (EnvironmentRenderer + ParticlePool + Player) into the 60 Hz Engine loop.
+ * Phase 12: Hydrates Level 1 (The Fungal Entrance) directly from level data, removing
+ * temporary sandbox fixtures and adding level intro and Exit Portal completion feedback.
  */
 
 import {
@@ -12,16 +12,18 @@ import {
 import { Engine } from './core/engine.js';
 import { InputManager } from './core/input.js';
 import { StateMachine } from './core/stateMachine.js';
-import { createExitPortal, updateExitPortal } from './entities/exitPortal.js';
 import {
-  HYPHAE_KINDS,
+  createExitPortal,
+  isPlayerAtExitPortal,
+  updateExitPortal,
+} from './entities/exitPortal.js';
+import {
   createHyphaeBridge,
   maintainPlayerBridgeSafety,
   updateHyphaeNetwork,
 } from './entities/hyphaeBridge.js';
 import { Player } from './entities/player.js';
 import {
-  PRISM_KINDS,
   createEmitter,
   createPrism,
   handlePrismInteraction,
@@ -36,108 +38,24 @@ import { MENU_SCREENS, MenuManager } from './ui/menus.js';
 import { Camera } from './world/camera.js';
 import { Tilemap } from './world/tilemap.js';
 
-// Temporary 30x18 layout used only while level layouts remain Phase 3 placeholders.
-const PHASE11_SANDBOX_LAYOUT = Object.freeze([
-  '##############################',
-  '#......................~~~...#',
-  '#......................~~~...#',
-  '#.....OO............###~~~...#',
-  '#.....OO............#..~~~...#',
-  '#...................#..~~~...#',
-  '#...........####.......~~~...#',
-  '#...........#..#...#...~~~...#',
-  '#.................#....~~~...#',
-  '#......................~~~...#',
-  '#......................~~~...#',
-  '#.......O..............~~~...#',
-  '#.......O......OO......~~~...#',
-  '#..............OO......~~~...#',
-  '#......................~~~...#',
-  '#......................~~~...#',
-  '#......................~~~...#',
-  '##############################',
-]);
-
 const ZERO_MOVE_VECTOR = Object.freeze({ x: 0, y: 0 });
-
-const PHASE10_SANDBOX_EMITTERS = Object.freeze([
-  { id: 'em1', col: 4, row: 14, dir: 0 },
-]);
-
-const PHASE10_SANDBOX_PRISMS = Object.freeze([
-  { id: 'p1', col: 9, row: 14, kind: PRISM_KINDS.STALK, dir: 0 },
-  { id: 'p2', col: 9, row: 9, kind: PRISM_KINDS.SPLITTER, dir: 0, splitOffset: 2 },
-]);
-
-const PHASE10_SANDBOX_RECEPTORS = Object.freeze([
-  { id: 'r1', col: 4, row: 9, latched: false },
-  { id: 'r2', col: 21, row: 9, latched: false },
-]);
-
-const PHASE11_SANDBOX_BRIDGES = Object.freeze([
-  {
-    id: 'c1',
-    kind: HYPHAE_KINDS.CORRIDOR,
-    tiles: [
-      { col: 10, row: 9 },
-      { col: 11, row: 9 },
-      { col: 12, row: 9 },
-      { col: 13, row: 9 },
-    ],
-    requiredReceptors: ['r1'],
-    gateMode: 'all',
-  },
-  {
-    id: 'b1',
-    kind: HYPHAE_KINDS.BRIDGE,
-    tiles: [
-      { col: 23, row: 9 },
-      { col: 24, row: 9 },
-      { col: 25, row: 9 },
-    ],
-    requiredReceptors: ['r2'],
-    gateMode: 'all',
-  },
-]);
+const INTRO_BANNER_DURATION = 4.2;
 
 function hydrateChamberWorld(level) {
-  const usingSandboxLayout = !Array.isArray(level?.layout) || level.layout.length === 0;
-  const rawEmitters =
-    Array.isArray(level?.emitters) && level.emitters.length > 0
-      ? level.emitters
-      : usingSandboxLayout
-        ? PHASE10_SANDBOX_EMITTERS
-        : [];
-  const rawPrisms =
-    Array.isArray(level?.prisms) && level.prisms.length > 0
-      ? level.prisms
-      : usingSandboxLayout
-        ? PHASE10_SANDBOX_PRISMS
-        : [];
-  const rawReceptors =
-    Array.isArray(level?.receptors) && level.receptors.length > 0
-      ? level.receptors
-      : usingSandboxLayout
-        ? PHASE10_SANDBOX_RECEPTORS
-        : [];
-  const rawBridges =
-    Array.isArray(level?.bridges) && level.bridges.length > 0
-      ? level.bridges
-      : usingSandboxLayout
-        ? PHASE11_SANDBOX_BRIDGES
-        : [];
-  const rawPortal = level?.exitPortal ?? { col: 27, row: 9, requiredReceptors: ['r2'] };
-  const portalWithFallback =
-    usingSandboxLayout && (!rawPortal.requiredReceptors || rawPortal.requiredReceptors.length === 0)
-      ? { ...rawPortal, requiredReceptors: ['r2'] }
-      : rawPortal;
+  const layout = Array.isArray(level?.layout) ? level.layout : [];
+  const rawEmitters = Array.isArray(level?.emitters) ? level.emitters : [];
+  const rawPrisms = Array.isArray(level?.prisms) ? level.prisms : [];
+  const rawReceptors = Array.isArray(level?.receptors) ? level.receptors : [];
+  const rawBridges = Array.isArray(level?.bridges) ? level.bridges : [];
+  const rawPortal = level?.exitPortal ?? { col: 27, row: 9, requiredReceptors: [] };
 
   return {
+    tilemap: new Tilemap(layout),
     emitters: rawEmitters.map((em) => createEmitter(em)),
     prisms: rawPrisms.map((p) => createPrism(p)),
     receptors: rawReceptors.map((r) => createReceptor(r)),
     bridges: rawBridges.map((b) => createHyphaeBridge(b)),
-    exitPortal: createExitPortal(portalWithFallback),
+    exitPortal: createExitPortal(rawPortal),
   };
 }
 
@@ -174,9 +92,10 @@ function renderFatalError(ctx, message) {
 }
 
 function renderPlayingHud(ctx, worldState) {
-  const { level, tilemap, player, camera, receptors = [] } = worldState;
+  const { level, tilemap, player, camera, receptors = [], exitPortal = null, introTimer = 0 } = worldState;
   const tilePos = tilemap ? tilemap.worldToTile(player.x, player.y) : { col: 0, row: 0 };
   const modeLabel = camera?.isPeeking ? 'PEEKING' : player.animationState.toUpperCase();
+
   let activeReceptors = 0;
   for (let i = 0; i < receptors.length; i += 1) {
     if (receptors[i].active) {
@@ -184,8 +103,41 @@ function renderPlayingHud(ctx, worldState) {
     }
   }
 
+  const portalStatus = exitPortal?.open ? 'PORTAL OPEN' : 'PORTAL SEALED';
+
   ctx.save();
-  ctx.fillStyle = 'rgba(5, 8, 14, 0.86)';
+
+  // Level introduction banner (fades cleanly after chamber entry)
+  if (introTimer > 0) {
+    const fade = Math.min(1, introTimer / 0.8);
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = 'rgba(6, 11, 18, 0.86)';
+    ctx.fillRect(CANVAS_WIDTH * 0.5 - 290, 16, 580, 52);
+    ctx.strokeStyle = 'rgba(59, 232, 208, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(CANVAS_WIDTH * 0.5 - 290, 16, 580, 52);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#3be8d0';
+    ctx.font = '700 14px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(
+      `CHAMBER 0${level?.id ?? 1} · ${(level?.name ?? 'The Fungal Entrance').toUpperCase()}`,
+      CANVAS_WIDTH * 0.5,
+      36
+    );
+
+    ctx.fillStyle = '#b9d0e0';
+    ctx.font = '400 12px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(
+      level?.introHint ?? 'Rotate prism stalks (Q/E) to bridge chasms and open the Exit Portal.',
+      CANVAS_WIDTH * 0.5,
+      56
+    );
+    ctx.globalAlpha = 1;
+  }
+
+  // Bottom HUD bar
+  ctx.fillStyle = 'rgba(5, 8, 14, 0.88)';
   ctx.fillRect(0, CANVAS_HEIGHT - 30, CANVAS_WIDTH, 30);
   ctx.strokeStyle = 'rgba(59, 232, 208, 0.22)';
   ctx.lineWidth = 1;
@@ -198,16 +150,16 @@ function renderPlayingHud(ctx, worldState) {
   ctx.fillStyle = '#3be8d0';
   ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(
-    `0${level?.id ?? 1} · ${level?.name ?? 'The Fungal Entrance'}   |   ${modeLabel}   |   Lantern: ${player.lanternBright ? 'BRIGHT' : 'DIM'}   |   Receptors: ${activeReceptors}/${receptors.length}   |   Tile (${tilePos.col}, ${tilePos.row})`,
+    `0${level?.id ?? 1} · ${level?.name ?? 'The Fungal Entrance'}  |  ${modeLabel}  |  Receptors: ${activeReceptors}/${receptors.length}  |  ${portalStatus}  |  (${tilePos.col}, ${tilePos.row})`,
     16,
     CANVAS_HEIGHT - 11
   );
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#8aa3b8';
-  ctx.font = '500 12px "Segoe UI", system-ui, sans-serif';
+  ctx.font = '500 11.5px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(
-    '[WASD/Arrows] Move · [Shift] Sneak · [Q/E] Rotate · [Tab/C] Peek · [F] Lantern · [Esc/P] Pause',
+    '[WASD/Arrows] Move · [Q/E] Rotate · [Tab/C] Peek · [F] Lantern · [Esc/P] Pause',
     CANVAS_WIDTH - 16,
     CANVAS_HEIGHT - 11
   );
@@ -224,6 +176,8 @@ function registerApplicationStates(
     wasPressed: (action) => action === 'LANTERN' && input.wasPressed('LANTERN'),
     getMoveVector: () => ZERO_MOVE_VECTOR,
   };
+
+  let clearedChamberInfo = { levelId: 1, levelName: 'The Fungal Entrance' };
 
   const menuStateHandler = {
     enter: () => {
@@ -250,31 +204,32 @@ function registerApplicationStates(
       if (prevState !== GAME_STATES.PAUSED) {
         const requestedId = payload?.levelId ?? 1;
         const level = getLevelById(requestedId) ?? getLevelById(1);
-        const layout =
-          Array.isArray(level?.layout) && level.layout.length > 0
-            ? level.layout
-            : PHASE11_SANDBOX_LAYOUT;
-        const tilemap = new Tilemap(layout);
-        const { emitters, prisms, receptors, bridges, exitPortal } = hydrateChamberWorld(level);
+        const hydrated = hydrateChamberWorld(level);
 
         worldState.level = level;
-        worldState.tilemap = tilemap;
-        worldState.emitters = emitters;
-        worldState.prisms = prisms;
-        worldState.receptors = receptors;
-        worldState.bridges = bridges;
-        worldState.exitPortal = exitPortal;
+        worldState.tilemap = hydrated.tilemap;
+        worldState.emitters = hydrated.emitters;
+        worldState.prisms = hydrated.prisms;
+        worldState.receptors = hydrated.receptors;
+        worldState.bridges = hydrated.bridges;
+        worldState.exitPortal = hydrated.exitPortal;
         worldState.beams = computeOpticalBeams(worldState);
         worldState.beamsDirty = false;
+        worldState.introTimer = INTRO_BANNER_DURATION;
 
         player.spawnFromLevel(level);
-        const settled = tilemap.resolveCircleCollisions(player.x, player.y, player.radius, bridges);
+        const settled = hydrated.tilemap.resolveCircleCollisions(
+          player.x,
+          player.y,
+          player.radius,
+          hydrated.bridges
+        );
         player.x = settled.x;
         player.y = settled.y;
 
         camera.reset();
-        camera.snapTo(player, tilemap.width, tilemap.height);
-        renderer.onLevelLoaded(level, tilemap);
+        camera.snapTo(player, hydrated.tilemap.width, hydrated.tilemap.height);
+        renderer.onLevelLoaded(level, hydrated.tilemap);
       }
     },
     exit: () => {
@@ -287,6 +242,10 @@ function registerApplicationStates(
       if (input.wasPressed('PAUSE')) {
         stateMachine.transition(GAME_STATES.PAUSED);
         return;
+      }
+
+      if (worldState.introTimer > 0) {
+        worldState.introTimer = Math.max(0, worldState.introTimer - dt);
       }
 
       const tilemap = worldState.tilemap;
@@ -322,6 +281,13 @@ function registerApplicationStates(
       });
 
       renderer.update(dt, null, bridges);
+
+      if (isPlayerAtExitPortal(player, worldState.exitPortal)) {
+        stateMachine.transition(GAME_STATES.CHAMBER_CLEAR, {
+          levelId: worldState.level?.id ?? 1,
+          levelName: worldState.level?.name ?? 'The Fungal Entrance',
+        });
+      }
     },
     render: (ctx) => renderer.render(worldState, { ctx, hudRenderer: renderPlayingHud }),
   });
@@ -357,6 +323,29 @@ function registerApplicationStates(
     },
   });
 
+  stateMachine.register(GAME_STATES.CHAMBER_CLEAR, {
+    enter: (_prev, payload) => {
+      input.clear();
+      clearedChamberInfo = {
+        levelId: payload?.levelId ?? worldState.level?.id ?? 1,
+        levelName: payload?.levelName ?? worldState.level?.name ?? 'The Fungal Entrance',
+      };
+    },
+    exit: () => input.clear(),
+    update: () => {
+      if (input.wasPressed('CONFIRM') || input.wasPressed('PAUSE')) {
+        stateMachine.transition(GAME_STATES.TITLE);
+      }
+    },
+    render: (ctx) =>
+      renderPlaceholderOverlay(
+        ctx,
+        `CHAMBER 0${clearedChamberInfo.levelId} CLEARED`,
+        `${clearedChamberInfo.levelName} complete! Deeper chambers unlock in upcoming phases.`,
+        '[Enter / Space / Esc] Return to Title'
+      ),
+  });
+
   const makeEndPlaceholder = (title, subtitle) => ({
     enter: () => input.clear(),
     exit: () => input.clear(),
@@ -369,10 +358,6 @@ function registerApplicationStates(
       renderPlaceholderOverlay(ctx, title, subtitle, '[Enter / Space / Esc] Return to Title'),
   });
 
-  stateMachine.register(
-    GAME_STATES.CHAMBER_CLEAR,
-    makeEndPlaceholder('CHAMBER CLEAR', 'Chamber progression unlocks in Phase 22.')
-  );
   stateMachine.register(
     GAME_STATES.FAIL,
     makeEndPlaceholder('SCOUT COMPROMISED', 'Stealth capture & trap failure handling unlock in Phases 14–16.')
@@ -403,16 +388,11 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
   const renderer = new Renderer(canvas);
 
   const initialLevel = getLevelById(1);
-  const initialTilemap = new Tilemap(
-    Array.isArray(initialLevel?.layout) && initialLevel.layout.length > 0
-      ? initialLevel.layout
-      : PHASE11_SANDBOX_LAYOUT
-  );
   const initialWorld = hydrateChamberWorld(initialLevel);
 
   const worldState = {
     level: initialLevel,
-    tilemap: initialTilemap,
+    tilemap: initialWorld.tilemap,
     emitters: initialWorld.emitters,
     prisms: initialWorld.prisms,
     receptors: initialWorld.receptors,
@@ -420,12 +400,13 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     exitPortal: initialWorld.exitPortal,
     beams: [],
     beamsDirty: true,
+    introTimer: INTRO_BANNER_DURATION,
     player,
     camera,
   };
   worldState.beams = computeOpticalBeams(worldState);
   worldState.beamsDirty = false;
-  renderer.onLevelLoaded(initialLevel, initialTilemap);
+  renderer.onLevelLoaded(initialLevel, initialWorld.tilemap);
 
   const stateMachine = new StateMachine(GAME_STATES.TITLE, {
     onTransition: (nextState) => {
