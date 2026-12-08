@@ -66,10 +66,16 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
 }
 
 export class MenuManager {
-  constructor({ saveManager = null, onAnnounce = null, onScreenChange = null } = {}) {
+  constructor({
+    saveManager = null,
+    onAnnounce = null,
+    onScreenChange = null,
+    onEnterChamber = null,
+  } = {}) {
     this.saveManager = saveManager;
     this.onAnnounce = onAnnounce;
     this.onScreenChange = typeof onScreenChange === 'function' ? onScreenChange : null;
+    this.onEnterChamber = typeof onEnterChamber === 'function' ? onEnterChamber : null;
     this.atmosphere = new MenuAtmosphere();
 
     this.currentScreen = MENU_SCREENS.TITLE;
@@ -81,6 +87,7 @@ export class MenuManager {
     this.titleIndex = 0;
     this.levelIndex = 0;
     this.settingsIndex = 0;
+    this.previewIndex = 0;
 
     // Phase 4 representation of future locked-level progression without gameplay progression.
     this.unlockedLevelCap = 1;
@@ -131,6 +138,9 @@ export class MenuManager {
       this.selectedIndex = this.levelIndex;
     } else if (screen === MENU_SCREENS.SETTINGS) {
       this.selectedIndex = this.settingsIndex;
+    } else if (screen === MENU_SCREENS.CHAMBER_PREVIEW) {
+      this.previewIndex = 0;
+      this.selectedIndex = 0;
     } else {
       this.selectedIndex = 0;
     }
@@ -267,7 +277,26 @@ export class MenuManager {
       return this._handleSettingsInput({ isUp, isDown, isLeft, isRight, isConfirm, isBack });
     }
     if (this.currentScreen === MENU_SCREENS.CHAMBER_PREVIEW) {
-      if (isConfirm || isBack) {
+      if (isBack) {
+        const returnTarget =
+          this.previousScreen === MENU_SCREENS.LEVEL_SELECT
+            ? MENU_SCREENS.LEVEL_SELECT
+            : MENU_SCREENS.TITLE;
+        this._navigateTo(returnTarget);
+        return true;
+      }
+      if (this.onEnterChamber && (isUp || isDown || isLeft || isRight)) {
+        this.previewIndex = this.previewIndex === 0 ? 1 : 0;
+        this.selectedIndex = this.previewIndex;
+        const label = this.previewIndex === 0 ? 'Enter Chamber' : 'Return to Menu';
+        this._announce(`Chamber briefing. ${label}.`);
+        return true;
+      }
+      if (isConfirm) {
+        if (this.onEnterChamber && this.previewIndex === 0) {
+          this.onEnterChamber(this.previewLevelId);
+          return true;
+        }
         const returnTarget =
           this.previousScreen === MENU_SCREENS.LEVEL_SELECT
             ? MENU_SCREENS.LEVEL_SELECT
@@ -852,15 +881,21 @@ export class MenuManager {
 
     ctx.fillStyle = '#3be8d0';
     ctx.font = '500 14px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText('Phase 4 UI Shell Active — Engine & Chamber Simulation Unlock in Phases 5–12.', cx, y + 134);
+    ctx.fillText('Phase 6 Scout Movement Active — Collision & Physics Unlock in Phase 7.', cx, y + 134);
 
     ctx.fillStyle = '#7e96aa';
     ctx.font = '400 13px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText('All menus, controls briefing, level slots, and settings are verified keyboard-only.', cx, y + 164);
+    ctx.fillText('Move with WASD/Arrows, hold Shift to Sneak, press F to toggle Biolume Lantern.', cx, y + 164);
     ctx.restore();
 
-    this._renderButton(ctx, cx, 422, 250, 40, 'Return to Menu', true);
-    this._renderFooterHint(ctx, '[Enter / Space / Esc] Return');
+    if (this.onEnterChamber) {
+      this._renderButton(ctx, cx - 135, 422, 240, 40, 'Enter Chamber', this.previewIndex === 0);
+      this._renderButton(ctx, cx + 135, 422, 240, 40, 'Return to Menu', this.previewIndex === 1);
+      this._renderFooterHint(ctx, '[←/→ or ↑/↓] Choose   •   [Enter / Space] Confirm   •   [Esc] Back');
+    } else {
+      this._renderButton(ctx, cx, 422, 250, 40, 'Return to Menu', true);
+      this._renderFooterHint(ctx, '[Enter / Space / Esc] Return');
+    }
   }
 
   _renderHeader(ctx, title, subtitle) {

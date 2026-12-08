@@ -1,13 +1,16 @@
 /**
  * Application entry point for Mycelium Periscope.
- * Phase 5: Wires Engine (60 Hz fixed-timestep loop), StateMachine, InputManager,
- * SaveManager, and Phase 4 MenuManager on the 960x576 canvas.
+ * Phase 6: Integrates Player movement & procedural animation with the fixed-timestep Engine,
+ * StateMachine, InputManager, SaveManager, and Phase 4 MenuManager on the 960x576 canvas.
  */
 
-import { CANVAS_HEIGHT, CANVAS_WIDTH, GAME_STATES } from './config.js';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, GAME_STATES, GRID_COLS, GRID_ROWS, TILE_SIZE } from './config.js';
 import { Engine } from './core/engine.js';
 import { InputManager } from './core/input.js';
 import { StateMachine } from './core/stateMachine.js';
+import { Player } from './entities/player.js';
+import { getLevelById } from './levels/index.js';
+import { renderPlayer } from './render/playerRenderer.js';
 import { SaveManager } from './systems/saveManager.js';
 import { MENU_SCREENS, MenuManager } from './ui/menus.js';
 
@@ -43,7 +46,65 @@ function renderFatalError(ctx, message) {
   );
 }
 
-function registerApplicationStates(stateMachine, { menuManager, input }) {
+function renderPlayingFloorBackdrop(ctx, level, player) {
+  ctx.save();
+  ctx.fillStyle = level?.palette?.floorTint ?? '#0b111b';
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+  // Subtle 32x32 reference grid (environment renderer & collision arrive in Phases 7-8)
+  ctx.strokeStyle = 'rgba(59, 232, 208, 0.06)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let col = 1; col < GRID_COLS; col += 1) {
+    const x = col * TILE_SIZE;
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, CANVAS_HEIGHT);
+  }
+  for (let row = 1; row < GRID_ROWS; row += 1) {
+    const y = row * TILE_SIZE;
+    ctx.moveTo(0, y);
+    ctx.lineTo(CANVAS_WIDTH, y);
+  }
+  ctx.stroke();
+
+  // Spawn beacon marker from level data
+  const spawn = level?.spawn ?? { col: 2, row: 9 };
+  const spawnX = (spawn.col + 0.5) * TILE_SIZE;
+  const spawnY = (spawn.row + 0.5) * TILE_SIZE;
+  ctx.strokeStyle = 'rgba(59, 232, 208, 0.28)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(spawnX, spawnY, 14, 0, Math.PI * 2);
+  ctx.stroke();
+
+  renderPlayer(ctx, player);
+
+  // Minimal Phase 6 status strip
+  ctx.fillStyle = 'rgba(5, 8, 14, 0.82)';
+  ctx.fillRect(0, CANVAS_HEIGHT - 30, CANVAS_WIDTH, 30);
+  ctx.strokeStyle = 'rgba(59, 232, 208, 0.22)';
+  ctx.beginPath();
+  ctx.moveTo(0, CANVAS_HEIGHT - 30);
+  ctx.lineTo(CANVAS_WIDTH, CANVAS_HEIGHT - 30);
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#3be8d0';
+  ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(
+    `0${level?.id ?? 1} · ${level?.name ?? 'The Fungal Entrance'}   |   State: ${player.animationState.toUpperCase()}   |   Lantern: ${player.lanternBright ? 'BRIGHT' : 'DIM'}`,
+    16,
+    CANVAS_HEIGHT - 11
+  );
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#8aa3b8';
+  ctx.font = '500 12px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText('[WASD/Arrows] Move  ·  [Shift] Sneak  ·  [F] Lantern  ·  [Esc/P] Pause', CANVAS_WIDTH - 16, CANVAS_HEIGHT - 11);
+  ctx.restore();
+}
+
+function registerApplicationStates(stateMachine, { menuManager, input, player, activeLevelRef }) {
   const menuStateHandler = {
     enter: () => {
       input.clear();
@@ -60,24 +121,35 @@ function registerApplicationStates(stateMachine, { menuManager, input }) {
   stateMachine.register(GAME_STATES.LEVEL_SELECT, menuStateHandler);
 
   stateMachine.register(GAME_STATES.PLAYING, {
-    enter: () => input.clear(),
-    exit: () => input.clear(),
-    update: () => {
-      if (input.wasPressed('PAUSE')) {
-        stateMachine.transition(GAME_STATES.PAUSED);
+    enter: (prevState, payload) => {
+      input.clear();
+      player.stopMotion();
+      if (prevState !== GAME_STATES.PAUSED) {
+        const requestedId = payload?.levelId ?? 1;
+        const level = getLevelById(requestedId) ?? getLevelById(1);
+        activeLevelRef.current = level;
+        player.spawnFromLevel(level);
       }
     },
-    render: (ctx) =>
-      renderPlaceholderOverlay(
-        ctx,
-        'CHAMBER SIMULATION PLACEHOLDER',
-        'Phase 5 Core Engine Active — Gameplay systems unlock in Phases 6–21.',
-        '[Esc / P] Pause'
-      ),
+    exit: () => {
+      input.clear();
+      player.stopMotion();
+    },
+    update: (dt) => {
+      if (input.wasPressed('PAUSE')) {
+        stateMachine.transition(GAME_STATES.PAUSED);
+        return;
+      }
+      player.update(dt, input);
+    },
+    render: (ctx) => renderPlayingFloorBackdrop(ctx, activeLevelRef.current, player),
   });
 
   stateMachine.register(GAME_STATES.PAUSED, {
-    enter: () => input.clear(),
+    enter: () => {
+      input.clear();
+      player.stopMotion();
+    },
     exit: () => input.clear(),
     update: () => {
       if (input.wasPressed('PAUSE')) {
@@ -86,13 +158,20 @@ function registerApplicationStates(stateMachine, { menuManager, input }) {
         stateMachine.transition(GAME_STATES.TITLE);
       }
     },
-    render: (ctx) =>
-      renderPlaceholderOverlay(
-        ctx,
-        'PAUSED',
-        'Simulation paused cleanly.',
-        '[Esc / P] Resume   •   [Enter / Space] Return to Title'
-      ),
+    render: (ctx) => {
+      renderPlayingFloorBackdrop(ctx, activeLevelRef.current, player);
+      ctx.save();
+      ctx.fillStyle = 'rgba(4, 6, 11, 0.72)';
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#3be8d0';
+      ctx.font = '700 28px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText('PAUSED', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 18);
+      ctx.fillStyle = '#9bb6c9';
+      ctx.font = '500 14px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText('[Esc / P] Resume   •   [Enter / Space] Return to Title', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 18);
+      ctx.restore();
+    },
   });
 
   const makeEndPlaceholder = (title, subtitle) => ({
@@ -136,6 +215,8 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
 
   const saveManager = new SaveManager();
   const input = new InputManager();
+  const player = new Player();
+  const activeLevelRef = { current: getLevelById(1) };
 
   const stateMachine = new StateMachine(GAME_STATES.TITLE, {
     onTransition: (nextState) => {
@@ -171,9 +252,12 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
         stateMachine.transition(GAME_STATES.TITLE);
       }
     },
+    onEnterChamber: (levelId) => {
+      stateMachine.transition(GAME_STATES.PLAYING, { levelId });
+    },
   });
 
-  registerApplicationStates(stateMachine, { menuManager, input });
+  registerApplicationStates(stateMachine, { menuManager, input, player, activeLevelRef });
 
   input.setRawKeyListener((event) => {
     stateMachine.handleKeyDown(event);
@@ -189,7 +273,7 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     },
   });
 
-  return { engine, stateMachine, input, menuManager, saveManager, ctx };
+  return { engine, stateMachine, input, menuManager, saveManager, player, ctx };
 }
 
 function bootstrap() {

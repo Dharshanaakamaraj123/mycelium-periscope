@@ -16,6 +16,19 @@ export const LEVEL_COUNT = 6;
 export const MAX_BEAM_BOUNCES = 16;
 export const SAVE_STORAGE_KEY = 'mycelium_periscope_save_v1';
 
+export const PLAYER_CONFIG = Object.freeze({
+  radius: 10,
+  speedNormal: 135,
+  speedSneak: 68,
+  acceleration: 1400,
+  deceleration: 1600,
+  turnSpeed: 16,
+  walkCycleRate: 9.5,
+  sneakCycleRate: 5.5,
+  lanternRadiusDim: 48,
+  lanternRadiusBright: 104,
+});
+
 export const GAME_STATES = Object.freeze({
   TITLE: 'TITLE',
   LEVEL_SELECT: 'LEVEL_SELECT',
