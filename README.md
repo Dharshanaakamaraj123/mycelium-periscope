@@ -2,8 +2,8 @@
 
 A **2D top-down stealth and optical puzzle adventure** set in dark, bioluminescent subterranean fungal chambers.
 
-> **Current Status:** **Phase 1 documentation is complete and the local Git repository has been initialized.**  
-> No gameplay code has been implemented yet. See [docs/GDD.md](docs/GDD.md) for the full Game Design Document and [docs/ROADMAP.md](docs/ROADMAP.md) for the complete 30-phase / 30-commit development plan.
+> **Current Status:** **Phase 3 — Project Setup and Folder Structure complete.**  
+> HTML5/CSS3/ES-module scaffolding (`960 × 576` canvas) and module placeholders are in place; gameplay systems are scheduled for Phases 4–30. See [docs/GDD.md](docs/GDD.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ---
 
@@ -82,8 +82,8 @@ Every phase corresponds to **exactly 1 Git commit** (30 phases = 30 separate com
 
 ### Planning & Foundation (Phases 1–5)
 1. **Game Design and Planning** *(Complete)* — `README.md`, `docs/GDD.md`, and `docs/ROADMAP.md`.
-2. **Technical Architecture** — Module boundaries, schemas, and `docs/ARCHITECTURE.md`.
-3. **Project Setup and Folder Structure** — `index.html`, `styles/main.css`, `src/main.js`, `src/config.js`, and `960 × 576` canvas scaffold.
+2. **Technical Architecture** *(Complete)* — Module boundaries, schemas, and `docs/ARCHITECTURE.md`.
+3. **Project Setup and Folder Structure** *(Complete)* — `.gitignore`, `index.html`, `styles/main.css`, `src/main.js`, `src/config.js`, `960 × 576` canvas scaffold, and module placeholders.
 4. **Main Menu and UI** — Keyboard-navigable Title, Level Select, Help, and Pause UI shell.
 5. **Core Game Engine** — Fixed-timestep loop, state machine, keyboard input manager, and math helpers.
 
@@ -128,26 +128,28 @@ The project uses native browser ES modules organized cleanly into core engine, w
 
 ```text
 Mycelium Periscope/
+├── .gitignore                  # OS, editor, log, and temporary file exclusions
 ├── index.html                  # Root document with 960x576 canvas mount
-├── README.md                   # Phase 1 planning overview (this file)
+├── README.md                   # Project overview & planning summary (this file)
 ├── docs/
 │   ├── GDD.md                  # Full Game Design Document
 │   ├── ARCHITECTURE.md         # Module contracts & schemas (Phase 2)
 │   └── ROADMAP.md              # 30-phase / 30-commit roadmap
 ├── styles/
 │   └── main.css                # Dark viewport styling & keyboard UI layout
-└── src/
-    ├── main.js                 # ES module entry point
-    ├── config.js               # Resolution (960x576), grid (30x18), constants
-    ├── core/                   # engine.js, input.js, stateMachine.js, math.js
-    ├── world/                  # tilemap.js, camera.js
-    ├── entities/               # player.js, prism.js, receptor.js, hyphaeBridge.js,
-    │                           # sentry.js, empPylon.js, sporeTrap.js, exitPortal.js
-    ├── systems/                # optics.js, stealth.js, emp.js, progression.js,
-    │                           # saveManager.js, accessibility.js
-    ├── render/                 # renderer.js, environmentRenderer.js,
-    │                           # playerRenderer.js, particles.js, vfx.js
-    ├── audio/                  # audioEngine.js, sfx.js
-    ├── ui/                     # hud.js, menus.js
-    └── levels/                 # index.js, level1.js .. level6.js
+├── src/
+│   ├── main.js                 # ES module entry point
+│   ├── config.js               # Resolution (960x576), grid (30x18), constants
+│   ├── core/                   # engine.js, input.js, stateMachine.js, math.js
+│   ├── world/                  # tilemap.js, camera.js
+│   ├── entities/               # player.js, prism.js, receptor.js, hyphaeBridge.js,
+│   │                           # sentry.js, empPylon.js, sporeTrap.js, exitPortal.js
+│   ├── systems/                # optics.js, stealth.js, emp.js, progression.js,
+│   │                           # saveManager.js, accessibility.js
+│   ├── render/                 # renderer.js, environmentRenderer.js,
+│   │                           # playerRenderer.js, particles.js, vfx.js
+│   ├── audio/                  # audioEngine.js, sfx.js
+│   ├── ui/                     # hud.js, menus.js
+│   └── levels/                 # index.js, level1.js .. level6.js
+└── tests/                      # Automated verification placeholder (Phase 28)
 ```

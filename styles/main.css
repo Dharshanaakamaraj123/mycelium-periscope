@@ -1,0 +1,68 @@
+/* Mycelium Periscope — Phase 3 Base Stylesheet
+ * Dark subterranean viewport, 960x576 aspect-preserving canvas, keyboard focus visibility
+ */
+
+:root {
+  --bg-void: #05070c;
+  --bg-chamber: #0a1019;
+  --border-fungal: #1c2b3a;
+  --glow-cyan: #3be8d0;
+  --text-primary: #d8e6f2;
+  --text-muted: #7f95aa;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: radial-gradient(circle at center, #0c1420 0%, var(--bg-void) 75%);
+  color: var(--text-primary);
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+.viewport {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+
+#game-canvas {
+  display: block;
+  width: min(960px, calc(100vw - 24px), calc((100vh - 24px) * 960 / 576));
+  height: auto;
+  aspect-ratio: 960 / 576;
+  background-color: var(--bg-chamber);
+  border: 1px solid var(--border-fungal);
+  box-shadow: 0 0 36px rgba(10, 22, 34, 0.9), 0 0 12px rgba(59, 232, 208, 0.08);
+  image-rendering: crisp-edges;
+}
+
+#game-canvas:focus,
+#game-canvas:focus-visible {
+  outline: 2px solid var(--glow-cyan);
+  outline-offset: 3px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

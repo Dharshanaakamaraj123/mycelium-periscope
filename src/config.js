@@ -1,0 +1,73 @@
+/**
+ * Global immutable configuration constants for Mycelium Periscope.
+ * Tier 0 module: no internal dependencies.
+ */
+
+export const CANVAS_WIDTH = 960;
+export const CANVAS_HEIGHT = 576;
+export const TILE_SIZE = 32;
+export const GRID_COLS = 30;
+export const GRID_ROWS = 18;
+
+export const FIXED_DT = 1 / 60;
+export const MAX_FRAME_DELTA = 0.1;
+
+export const LEVEL_COUNT = 6;
+export const MAX_BEAM_BOUNCES = 16;
+export const SAVE_STORAGE_KEY = 'mycelium_periscope_save_v1';
+
+export const GAME_STATES = Object.freeze({
+  TITLE: 'TITLE',
+  LEVEL_SELECT: 'LEVEL_SELECT',
+  PLAYING: 'PLAYING',
+  PAUSED: 'PAUSED',
+  CHAMBER_CLEAR: 'CHAMBER_CLEAR',
+  FAIL: 'FAIL',
+  WIN: 'WIN',
+});
+
+export const TILE_TYPES = Object.freeze({
+  FLOOR: '.',
+  WALL: '#',
+  PILLAR: 'O',
+  CHASM: '~',
+  SHIELDED_FLOOR: '=',
+  CHECKPOINT: 'K',
+});
+
+export const WAVELENGTHS = Object.freeze({
+  CYAN: 'cyan',
+  AMBER: 'amber',
+  MAGENTA: 'magenta',
+});
+
+export const KEY_BINDINGS = Object.freeze({
+  MOVE_UP: ['KeyW', 'ArrowUp'],
+  MOVE_DOWN: ['KeyS', 'ArrowDown'],
+  MOVE_LEFT: ['KeyA', 'ArrowLeft'],
+  MOVE_RIGHT: ['KeyD', 'ArrowRight'],
+  SNEAK: ['ShiftLeft', 'ShiftRight'],
+  ROTATE_CW: ['KeyE', 'Space'],
+  ROTATE_CCW: ['KeyQ', 'Backspace'],
+  PEEK: ['Tab', 'KeyC'],
+  LANTERN: ['KeyF'],
+  CONFIRM: ['Enter', 'Space'],
+  PAUSE: ['Escape', 'KeyP'],
+  RESTART: ['KeyR'],
+  MUTE: ['KeyM'],
+  HIGH_CONTRAST: ['KeyH'],
+});
+
+export const GAME_CONFIG = Object.freeze({
+  title: 'Mycelium Periscope',
+  canvasWidth: CANVAS_WIDTH,
+  canvasHeight: CANVAS_HEIGHT,
+  tileSize: TILE_SIZE,
+  gridCols: GRID_COLS,
+  gridRows: GRID_ROWS,
+  fixedDt: FIXED_DT,
+  maxFrameDelta: MAX_FRAME_DELTA,
+  levelCount: LEVEL_COUNT,
+  maxBeamBounces: MAX_BEAM_BOUNCES,
+  saveStorageKey: SAVE_STORAGE_KEY,
+});
