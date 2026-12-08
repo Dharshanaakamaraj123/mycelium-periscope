@@ -37,6 +37,20 @@ export const PRISM_CONFIG = Object.freeze({
   stepIndices: 2, // 2 * 45deg = exact 90-degree rotation step
 });
 
+export const OPTICS_CONFIG = Object.freeze({
+  maxBounces: MAX_BEAM_BOUNCES,
+  maxRayLength: 1400,
+  maxSegments: 64,
+  entityHitRadius: 11,
+});
+
+export const RECEPTOR_CONFIG = Object.freeze({
+  radius: 11,
+  chargeTime: 0.35,
+  latchedChargeTime: 0.85,
+  decayTime: 0.25,
+});
+
 export const GAME_STATES = Object.freeze({
   TITLE: 'TITLE',
   LEVEL_SELECT: 'LEVEL_SELECT',

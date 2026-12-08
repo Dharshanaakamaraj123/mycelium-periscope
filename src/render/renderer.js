@@ -5,6 +5,7 @@
  */
 
 import { CANVAS_HEIGHT, CANVAS_WIDTH } from '../config.js';
+import { renderBeams, renderReceptors } from './beamRenderer.js';
 import { EnvironmentRenderer } from './environmentRenderer.js';
 import { ParticlePool } from './particles.js';
 import { renderPlayer } from './playerRenderer.js';
@@ -51,11 +52,13 @@ export class Renderer {
     }
 
     this.environment.renderStatic(ctx, worldState, accessibility);
+    renderReceptors(ctx, worldState.receptors, accessibility, this.environment.time);
     renderEmitters(ctx, worldState.emitters, accessibility);
     renderPrisms(ctx, worldState.prisms, accessibility);
     renderPlayer(ctx, worldState.player, accessibility);
     this.particles.render(ctx);
     this.environment.renderLighting(ctx, worldState, accessibility);
+    renderBeams(ctx, worldState.beams, accessibility, this.environment.time);
     renderPrismPrompts(ctx, worldState.prisms);
 
     ctx.restore();

@@ -20,8 +20,10 @@ import {
   handlePrismInteraction,
   updatePrisms,
 } from './entities/prism.js';
+import { createReceptor, updateReceptors } from './entities/receptor.js';
 import { getLevelById } from './levels/index.js';
 import { Renderer } from './render/renderer.js';
+import { computeOpticalBeams } from './systems/optics.js';
 import { SaveManager } from './systems/saveManager.js';
 import { MENU_SCREENS, MenuManager } from './ui/menus.js';
 import { Camera } from './world/camera.js';
@@ -51,28 +53,45 @@ const PHASE8_SANDBOX_LAYOUT = Object.freeze([
 
 const ZERO_MOVE_VECTOR = Object.freeze({ x: 0, y: 0 });
 
-const PHASE9_SANDBOX_EMITTERS = Object.freeze([
-  { id: 'em1', col: 4, row: 4, dir: 0 },
+const PHASE10_SANDBOX_EMITTERS = Object.freeze([
+  { id: 'em1', col: 4, row: 14, dir: 0 },
 ]);
 
-const PHASE9_SANDBOX_PRISMS = Object.freeze([
-  { id: 'p1', col: 6, row: 9, kind: PRISM_KINDS.STALK, dir: 0 },
-  { id: 'p2', col: 9, row: 6, kind: PRISM_KINDS.SPLITTER, dir: 2, splitOffset: 2 },
+const PHASE10_SANDBOX_PRISMS = Object.freeze([
+  { id: 'p1', col: 9, row: 14, kind: PRISM_KINDS.STALK, dir: 0 },
+  { id: 'p2', col: 9, row: 9, kind: PRISM_KINDS.SPLITTER, dir: 0, splitOffset: 2 },
+]);
+
+const PHASE10_SANDBOX_RECEPTORS = Object.freeze([
+  { id: 'r1', col: 4, row: 9, latched: false },
+  { id: 'r2', col: 21, row: 9, latched: true },
 ]);
 
 function hydrateChamberOptics(level) {
+  const usingSandboxLayout = !Array.isArray(level?.layout) || level.layout.length === 0;
   const rawEmitters =
     Array.isArray(level?.emitters) && level.emitters.length > 0
       ? level.emitters
-      : PHASE9_SANDBOX_EMITTERS;
+      : usingSandboxLayout
+        ? PHASE10_SANDBOX_EMITTERS
+        : [];
   const rawPrisms =
     Array.isArray(level?.prisms) && level.prisms.length > 0
       ? level.prisms
-      : PHASE9_SANDBOX_PRISMS;
+      : usingSandboxLayout
+        ? PHASE10_SANDBOX_PRISMS
+        : [];
+  const rawReceptors =
+    Array.isArray(level?.receptors) && level.receptors.length > 0
+      ? level.receptors
+      : usingSandboxLayout
+        ? PHASE10_SANDBOX_RECEPTORS
+        : [];
 
   return {
     emitters: rawEmitters.map((em) => createEmitter(em)),
     prisms: rawPrisms.map((p) => createPrism(p)),
+    receptors: rawReceptors.map((r) => createReceptor(r)),
   };
 }
 
@@ -109,9 +128,15 @@ function renderFatalError(ctx, message) {
 }
 
 function renderPlayingHud(ctx, worldState) {
-  const { level, tilemap, player, camera } = worldState;
+  const { level, tilemap, player, camera, receptors = [] } = worldState;
   const tilePos = tilemap ? tilemap.worldToTile(player.x, player.y) : { col: 0, row: 0 };
   const modeLabel = camera?.isPeeking ? 'PEEKING' : player.animationState.toUpperCase();
+  let activeReceptors = 0;
+  for (let i = 0; i < receptors.length; i += 1) {
+    if (receptors[i].active) {
+      activeReceptors += 1;
+    }
+  }
 
   ctx.save();
   ctx.fillStyle = 'rgba(5, 8, 14, 0.86)';
@@ -127,7 +152,7 @@ function renderPlayingHud(ctx, worldState) {
   ctx.fillStyle = '#3be8d0';
   ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(
-    `0${level?.id ?? 1} · ${level?.name ?? 'The Fungal Entrance'}   |   ${modeLabel}   |   Lantern: ${player.lanternBright ? 'BRIGHT' : 'DIM'}   |   Tile (${tilePos.col}, ${tilePos.row})`,
+    `0${level?.id ?? 1} · ${level?.name ?? 'The Fungal Entrance'}   |   ${modeLabel}   |   Lantern: ${player.lanternBright ? 'BRIGHT' : 'DIM'}   |   Receptors: ${activeReceptors}/${receptors.length}   |   Tile (${tilePos.col}, ${tilePos.row})`,
     16,
     CANVAS_HEIGHT - 11
   );
@@ -184,12 +209,15 @@ function registerApplicationStates(
             ? level.layout
             : PHASE8_SANDBOX_LAYOUT;
         const tilemap = new Tilemap(layout);
-        const { emitters, prisms } = hydrateChamberOptics(level);
+        const { emitters, prisms, receptors } = hydrateChamberOptics(level);
 
         worldState.level = level;
         worldState.tilemap = tilemap;
         worldState.emitters = emitters;
         worldState.prisms = prisms;
+        worldState.receptors = receptors;
+        worldState.beams = computeOpticalBeams(worldState);
+        worldState.beamsDirty = false;
 
         player.spawnFromLevel(level);
         const settled = tilemap.resolveCircleCollisions(player.x, player.y, player.radius);
@@ -220,8 +248,14 @@ function registerApplicationStates(
 
       // Hold position safely behind cover while Periscope Peek is active.
       player.update(dt, peeking ? peekAnchorInput : input, { tilemap, prisms });
-      handlePrismInteraction(player, prisms, peeking ? null : input, tilemap);
+      const interaction = handlePrismInteraction(player, prisms, peeking ? null : input, tilemap);
       updatePrisms(prisms, dt);
+
+      if (interaction?.rotated || worldState.beamsDirty) {
+        worldState.beams = computeOpticalBeams(worldState);
+        worldState.beamsDirty = false;
+      }
+      updateReceptors(worldState.receptors, worldState.beams, dt);
 
       camera.update(dt, {
         target: player,
@@ -325,9 +359,14 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     tilemap: initialTilemap,
     emitters: initialOptics.emitters,
     prisms: initialOptics.prisms,
+    receptors: initialOptics.receptors,
+    beams: [],
+    beamsDirty: true,
     player,
     camera,
   };
+  worldState.beams = computeOpticalBeams(worldState);
+  worldState.beamsDirty = false;
   renderer.onLevelLoaded(initialLevel, initialTilemap);
 
   const stateMachine = new StateMachine(GAME_STATES.TITLE, {
@@ -402,6 +441,8 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     tilemap: worldState.tilemap,
     prisms: worldState.prisms,
     emitters: worldState.emitters,
+    receptors: worldState.receptors,
+    beams: worldState.beams,
     camera,
     renderer,
     ctx,

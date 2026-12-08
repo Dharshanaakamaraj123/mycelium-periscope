@@ -102,3 +102,29 @@ export function resolveCircleAABB(cx, cy, radius, minX, minY, maxX, maxY, out = 
   out.collided = true;
   return out;
 }
+
+/**
+ * Computes the earliest positive intersection distance t along unit ray (ox, oy) + t*(dx, dy)
+ * against a circle (cx, cy, radius). Returns null if no forward hit exists.
+ */
+export function rayCircleIntersect(ox, oy, dx, dy, cx, cy, radius) {
+  const fx = ox - cx;
+  const fy = oy - cy;
+  const b = fx * dx + fy * dy;
+  const c = fx * fx + fy * fy - radius * radius;
+
+  // Ray originates inside the circle: treat as non-forward unless strictly outside.
+  if (c <= 0) {
+    return null;
+  }
+  if (b > 0) {
+    return null;
+  }
+
+  const disc = b * b - c;
+  if (disc < 0) {
+    return null;
+  }
+  const t = -b - Math.sqrt(disc);
+  return t >= 0 ? t : null;
+}
