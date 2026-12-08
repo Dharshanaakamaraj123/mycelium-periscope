@@ -1,30 +1,27 @@
 /**
  * Application entry point for Mycelium Periscope.
- * Phase 6: Integrates Player movement & procedural animation with the fixed-timestep Engine,
- * StateMachine, InputManager, SaveManager, and Phase 4 MenuManager on the 960x576 canvas.
+ * Phase 8: Integrates Camera (follow, boundary clamp, Periscope Peek, screen shake) and
+ * Renderer (EnvironmentRenderer + ParticlePool + Player) into the 60 Hz Engine loop.
  */
 
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   GAME_STATES,
-  GRID_COLS,
-  GRID_ROWS,
-  TILE_SIZE,
-  TILE_TYPES,
 } from './config.js';
 import { Engine } from './core/engine.js';
 import { InputManager } from './core/input.js';
 import { StateMachine } from './core/stateMachine.js';
 import { Player } from './entities/player.js';
 import { getLevelById } from './levels/index.js';
-import { renderPlayer } from './render/playerRenderer.js';
+import { Renderer } from './render/renderer.js';
 import { SaveManager } from './systems/saveManager.js';
 import { MENU_SCREENS, MenuManager } from './ui/menus.js';
+import { Camera } from './world/camera.js';
 import { Tilemap } from './world/tilemap.js';
 
-// Temporary 30x18 Phase 7 collision sandbox used only while level layouts are Phase 3 placeholders.
-const PHASE7_TEST_LAYOUT = Object.freeze([
+// Temporary 30x18 layout used only while level layouts remain Phase 3 placeholders.
+const PHASE8_SANDBOX_LAYOUT = Object.freeze([
   '##############################',
   '#............................#',
   '#............................#',
@@ -44,6 +41,8 @@ const PHASE7_TEST_LAYOUT = Object.freeze([
   '#............................#',
   '##############################',
 ]);
+
+const ZERO_MOVE_VECTOR = Object.freeze({ x: 0, y: 0 });
 
 function renderPlaceholderOverlay(ctx, title, subtitle, hint) {
   ctx.save();
@@ -77,82 +76,26 @@ function renderFatalError(ctx, message) {
   );
 }
 
-function renderPlayingFloorBackdrop(ctx, level, tilemap, player) {
+function renderPlayingHud(ctx, worldState) {
+  const { level, tilemap, player, camera } = worldState;
+  const tilePos = tilemap ? tilemap.worldToTile(player.x, player.y) : { col: 0, row: 0 };
+  const modeLabel = camera?.isPeeking ? 'PEEKING' : player.animationState.toUpperCase();
+
   ctx.save();
-  ctx.fillStyle = level?.palette?.floorTint ?? '#0b111b';
-  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-
-  // Subtle 32x32 reference grid (full atmospheric environment renderer arrives in Phase 8)
-  ctx.strokeStyle = 'rgba(59, 232, 208, 0.06)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let col = 1; col < GRID_COLS; col += 1) {
-    const x = col * TILE_SIZE;
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, CANVAS_HEIGHT);
-  }
-  for (let row = 1; row < GRID_ROWS; row += 1) {
-    const y = row * TILE_SIZE;
-    ctx.moveTo(0, y);
-    ctx.lineTo(CANVAS_WIDTH, y);
-  }
-  ctx.stroke();
-
-  // Render solid walls, pillars, and chasms from Tilemap for Phase 7 collision feedback
-  if (tilemap) {
-    const wallTint = level?.palette?.wallTint ?? '#1b2636';
-    for (let row = 0; row < tilemap.rows; row += 1) {
-      for (let col = 0; col < tilemap.cols; col += 1) {
-        const tile = tilemap.getTile(col, row);
-        const x = col * TILE_SIZE;
-        const y = row * TILE_SIZE;
-        if (tile === TILE_TYPES.WALL) {
-          ctx.fillStyle = wallTint;
-          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-          ctx.strokeStyle = 'rgba(59, 232, 208, 0.18)';
-          ctx.strokeRect(x + 0.5, y + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
-        } else if (tile === TILE_TYPES.PILLAR) {
-          ctx.fillStyle = '#243548';
-          ctx.fillRect(x + 3, y + 3, TILE_SIZE - 6, TILE_SIZE - 6);
-          ctx.strokeStyle = 'rgba(245, 182, 66, 0.35)';
-          ctx.strokeRect(x + 3.5, y + 3.5, TILE_SIZE - 7, TILE_SIZE - 7);
-        } else if (tile === TILE_TYPES.CHASM) {
-          ctx.fillStyle = '#04060b';
-          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-          ctx.strokeStyle = 'rgba(68, 214, 255, 0.16)';
-          ctx.strokeRect(x + 1, y + 1, TILE_SIZE - 2, TILE_SIZE - 2);
-        }
-      }
-    }
-  }
-
-  // Spawn beacon marker from level data
-  const spawn = level?.spawn ?? { col: 2, row: 9 };
-  const spawnX = (spawn.col + 0.5) * TILE_SIZE;
-  const spawnY = (spawn.row + 0.5) * TILE_SIZE;
-  ctx.strokeStyle = 'rgba(59, 232, 208, 0.28)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(spawnX, spawnY, 14, 0, Math.PI * 2);
-  ctx.stroke();
-
-  renderPlayer(ctx, player);
-
-  // Minimal Phase 7 status strip
-  ctx.fillStyle = 'rgba(5, 8, 14, 0.85)';
+  ctx.fillStyle = 'rgba(5, 8, 14, 0.86)';
   ctx.fillRect(0, CANVAS_HEIGHT - 30, CANVAS_WIDTH, 30);
   ctx.strokeStyle = 'rgba(59, 232, 208, 0.22)';
+  ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(0, CANVAS_HEIGHT - 30);
   ctx.lineTo(CANVAS_WIDTH, CANVAS_HEIGHT - 30);
   ctx.stroke();
 
-  const tilePos = tilemap ? tilemap.worldToTile(player.x, player.y) : { col: 0, row: 0 };
   ctx.textAlign = 'left';
   ctx.fillStyle = '#3be8d0';
   ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(
-    `0${level?.id ?? 1} · ${level?.name ?? 'The Fungal Entrance'}   |   ${player.animationState.toUpperCase()}   |   Tile (${tilePos.col}, ${tilePos.row})`,
+    `0${level?.id ?? 1} · ${level?.name ?? 'The Fungal Entrance'}   |   ${modeLabel}   |   Lantern: ${player.lanternBright ? 'BRIGHT' : 'DIM'}   |   Tile (${tilePos.col}, ${tilePos.row})`,
     16,
     CANVAS_HEIGHT - 11
   );
@@ -160,11 +103,21 @@ function renderPlayingFloorBackdrop(ctx, level, tilemap, player) {
   ctx.textAlign = 'right';
   ctx.fillStyle = '#8aa3b8';
   ctx.font = '500 12px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText('[WASD/Arrows] Move  ·  [Shift] Sneak  ·  [F] Lantern  ·  [Esc/P] Pause', CANVAS_WIDTH - 16, CANVAS_HEIGHT - 11);
+  ctx.fillText('[WASD/Arrows] Move  ·  [Shift] Sneak  ·  [Tab/C] Peek  ·  [F] Lantern  ·  [Esc/P] Pause', CANVAS_WIDTH - 16, CANVAS_HEIGHT - 11);
   ctx.restore();
 }
 
-function registerApplicationStates(stateMachine, { menuManager, input, player, activeLevelRef, activeTilemapRef }) {
+function registerApplicationStates(
+  stateMachine,
+  { menuManager, input, player, camera, renderer, worldState }
+) {
+  // Zero-allocation input proxy while player holds Tab/C to peek behind cover.
+  const peekAnchorInput = {
+    isDown: (action) => action === 'SNEAK' && input.isDown('SNEAK'),
+    wasPressed: (action) => action === 'LANTERN' && input.wasPressed('LANTERN'),
+    getMoveVector: () => ZERO_MOVE_VECTOR,
+  };
+
   const menuStateHandler = {
     enter: () => {
       input.clear();
@@ -184,43 +137,69 @@ function registerApplicationStates(stateMachine, { menuManager, input, player, a
     enter: (prevState, payload) => {
       input.clear();
       player.stopMotion();
+      player.isPeeking = false;
+      camera.isPeeking = false;
+
       if (prevState !== GAME_STATES.PAUSED) {
         const requestedId = payload?.levelId ?? 1;
         const level = getLevelById(requestedId) ?? getLevelById(1);
-        activeLevelRef.current = level;
-        const layout = Array.isArray(level?.layout) && level.layout.length > 0
-          ? level.layout
-          : PHASE7_TEST_LAYOUT;
-        activeTilemapRef.current = new Tilemap(layout);
+        const layout =
+          Array.isArray(level?.layout) && level.layout.length > 0
+            ? level.layout
+            : PHASE8_SANDBOX_LAYOUT;
+        const tilemap = new Tilemap(layout);
+
+        worldState.level = level;
+        worldState.tilemap = tilemap;
+
         player.spawnFromLevel(level);
-        const settled = activeTilemapRef.current.resolveCircleCollisions(
-          player.x,
-          player.y,
-          player.radius
-        );
+        const settled = tilemap.resolveCircleCollisions(player.x, player.y, player.radius);
         player.x = settled.x;
         player.y = settled.y;
+
+        camera.reset();
+        camera.snapTo(player, tilemap.width, tilemap.height);
+        renderer.onLevelLoaded(level, tilemap);
       }
     },
     exit: () => {
       input.clear();
       player.stopMotion();
+      player.isPeeking = false;
+      camera.isPeeking = false;
     },
     update: (dt) => {
       if (input.wasPressed('PAUSE')) {
         stateMachine.transition(GAME_STATES.PAUSED);
         return;
       }
-      player.update(dt, input, { tilemap: activeTilemapRef.current });
+
+      const tilemap = worldState.tilemap;
+      const peeking = input.isDown('PEEK');
+      player.isPeeking = peeking;
+
+      // Hold position safely behind cover while Periscope Peek is active.
+      player.update(dt, peeking ? peekAnchorInput : input, { tilemap });
+
+      camera.update(dt, {
+        target: player,
+        worldWidth: tilemap ? tilemap.width : CANVAS_WIDTH,
+        worldHeight: tilemap ? tilemap.height : CANVAS_HEIGHT,
+        input,
+        screenShakeEnabled: menuManager.settings.screenShake,
+      });
+
+      renderer.update(dt);
     },
-    render: (ctx) =>
-      renderPlayingFloorBackdrop(ctx, activeLevelRef.current, activeTilemapRef.current, player),
+    render: (ctx) => renderer.render(worldState, { ctx, hudRenderer: renderPlayingHud }),
   });
 
   stateMachine.register(GAME_STATES.PAUSED, {
     enter: () => {
       input.clear();
       player.stopMotion();
+      player.isPeeking = false;
+      camera.isPeeking = false;
     },
     exit: () => input.clear(),
     update: () => {
@@ -231,7 +210,7 @@ function registerApplicationStates(stateMachine, { menuManager, input, player, a
       }
     },
     render: (ctx) => {
-      renderPlayingFloorBackdrop(ctx, activeLevelRef.current, activeTilemapRef.current, player);
+      renderer.render(worldState, { ctx, hudRenderer: renderPlayingHud });
       ctx.save();
       ctx.fillStyle = 'rgba(4, 6, 11, 0.72)';
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
@@ -288,15 +267,23 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
   const saveManager = new SaveManager();
   const input = new InputManager();
   const player = new Player();
+  const camera = new Camera({ width: CANVAS_WIDTH, height: CANVAS_HEIGHT });
+  const renderer = new Renderer(canvas);
+
   const initialLevel = getLevelById(1);
-  const activeLevelRef = { current: initialLevel };
-  const activeTilemapRef = {
-    current: new Tilemap(
-      Array.isArray(initialLevel?.layout) && initialLevel.layout.length > 0
-        ? initialLevel.layout
-        : PHASE7_TEST_LAYOUT
-    ),
+  const initialTilemap = new Tilemap(
+    Array.isArray(initialLevel?.layout) && initialLevel.layout.length > 0
+      ? initialLevel.layout
+      : PHASE8_SANDBOX_LAYOUT
+  );
+
+  const worldState = {
+    level: initialLevel,
+    tilemap: initialTilemap,
+    player,
+    camera,
   };
+  renderer.onLevelLoaded(initialLevel, initialTilemap);
 
   const stateMachine = new StateMachine(GAME_STATES.TITLE, {
     onTransition: (nextState) => {
@@ -341,8 +328,9 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     menuManager,
     input,
     player,
-    activeLevelRef,
-    activeTilemapRef,
+    camera,
+    renderer,
+    worldState,
   });
 
   input.setRawKeyListener((event) => {
@@ -366,7 +354,9 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     menuManager,
     saveManager,
     player,
-    tilemap: activeTilemapRef.current,
+    tilemap: worldState.tilemap,
+    camera,
+    renderer,
     ctx,
   };
 }
