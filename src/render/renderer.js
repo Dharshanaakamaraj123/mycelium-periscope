@@ -7,6 +7,7 @@
 import { CANVAS_HEIGHT, CANVAS_WIDTH } from '../config.js';
 import { renderBeams, renderReceptors } from './beamRenderer.js';
 import { EnvironmentRenderer } from './environmentRenderer.js';
+import { renderExitPortal, renderHyphaeNetwork } from './hyphaeRenderer.js';
 import { ParticlePool } from './particles.js';
 import { renderPlayer } from './playerRenderer.js';
 import { renderEmitters, renderPrismPrompts, renderPrisms } from './prismRenderer.js';
@@ -30,9 +31,16 @@ export class Renderer {
     this.particles.seedAmbientSpores(w, h, accent);
   }
 
-  update(dt, accessibility = null) {
+  update(dt, accessibility = null, bridges = null) {
     const reducedMotion = Boolean(accessibility?.reducedMotion);
     this.environment.update(dt);
+    if (Array.isArray(bridges)) {
+      for (let i = 0; i < bridges.length; i += 1) {
+        if (bridges[i]?.justActivated) {
+          this.particles.emitBridgeBloom(bridges[i]);
+        }
+      }
+    }
     this.particles.update(dt, reducedMotion);
   }
 
@@ -52,6 +60,14 @@ export class Renderer {
     }
 
     this.environment.renderStatic(ctx, worldState, accessibility);
+    renderHyphaeNetwork(
+      ctx,
+      worldState.bridges,
+      worldState.player,
+      accessibility,
+      this.environment.time
+    );
+    renderExitPortal(ctx, worldState.exitPortal, accessibility);
     renderReceptors(ctx, worldState.receptors, accessibility, this.environment.time);
     renderEmitters(ctx, worldState.emitters, accessibility);
     renderPrisms(ctx, worldState.prisms, accessibility);

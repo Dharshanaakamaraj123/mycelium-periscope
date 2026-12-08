@@ -51,6 +51,13 @@ export const RECEPTOR_CONFIG = Object.freeze({
   decayTime: 0.25,
 });
 
+export const HYPHAE_CONFIG = Object.freeze({
+  revealSpeed: 2.8,
+  fadeSpeed: 2.4,
+  activeThreshold: 0.42,
+  retractBufferSec: 0.75,
+});
+
 export const GAME_STATES = Object.freeze({
   TITLE: 'TITLE',
   LEVEL_SELECT: 'LEVEL_SELECT',

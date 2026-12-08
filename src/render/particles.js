@@ -1,9 +1,9 @@
 /**
- * Pre-allocated particle pool for ambient drifting fungal spores in world space.
+ * Pre-allocated particle pool for ambient drifting fungal spores and hyphae bloom bursts.
  * Tier 4 module — zero per-frame allocations inside update/render.
  */
 
-import { CANVAS_HEIGHT, CANVAS_WIDTH } from '../config.js';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, TILE_SIZE } from '../config.js';
 
 const DEFAULT_COLORS = ['#3be8d0', '#2cc4b0', '#f5b642', '#70b4ff'];
 
@@ -13,11 +13,13 @@ function seededUnit(seed) {
 }
 
 export class ParticlePool {
-  constructor(capacity = 90) {
+  constructor(capacity = 90, fxCapacity = 48) {
     this.capacity = capacity;
+    this.fxCapacity = fxCapacity;
     this.time = 0;
     this.boundsWidth = CANVAS_WIDTH;
     this.boundsHeight = CANVAS_HEIGHT;
+    this._fxCursor = 0;
 
     this.particles = Array.from({ length: capacity }, (_, i) => ({
       active: false,
@@ -29,6 +31,18 @@ export class ParticlePool {
       phase: i * 0.5,
       radius: 1.5,
       alpha: 0.3,
+      color: DEFAULT_COLORS[i % DEFAULT_COLORS.length],
+    }));
+
+    this.fxParticles = Array.from({ length: fxCapacity }, (_, i) => ({
+      active: false,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      radius: 2,
+      life: 0,
+      maxLife: 1,
       color: DEFAULT_COLORS[i % DEFAULT_COLORS.length],
     }));
   }
@@ -54,6 +68,44 @@ export class ParticlePool {
       p.alpha = 0.16 + r2 * 0.34;
       p.color = palette[i % palette.length];
     }
+
+    for (let i = 0; i < this.fxCapacity; i += 1) {
+      this.fxParticles[i].active = false;
+    }
+  }
+
+  emitSpore(x, y, color = '#3be8d0') {
+    const slot = this.fxParticles[this._fxCursor];
+    const seed = (this._fxCursor + 1) * 17 + Math.round(x + y);
+    this._fxCursor = (this._fxCursor + 1) % this.fxCapacity;
+
+    const r1 = seededUnit(seed);
+    const r2 = seededUnit(seed + 5);
+    const angle = r1 * Math.PI * 2;
+    const speed = 10 + r2 * 18;
+
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.vx = Math.cos(angle) * speed;
+    slot.vy = Math.sin(angle) * speed - 8;
+    slot.radius = 1.6 + r1 * 1.6;
+    slot.maxLife = 0.65 + r2 * 0.45;
+    slot.life = slot.maxLife;
+    slot.color = color;
+  }
+
+  emitBridgeBloom(bridge, color = '#3be8d0', tileSize = TILE_SIZE) {
+    if (!bridge || !Array.isArray(bridge.tiles)) {
+      return;
+    }
+    for (let i = 0; i < bridge.tiles.length; i += 1) {
+      const t = bridge.tiles[i];
+      const cx = (t.col + 0.5) * tileSize;
+      const cy = (t.row + 0.5) * tileSize;
+      this.emitSpore(cx - 5, cy - 4, color);
+      this.emitSpore(cx + 5, cy + 4, '#9effef');
+    }
   }
 
   update(dt, reducedMotion = false) {
@@ -73,6 +125,22 @@ export class ParticlePool {
       if (p.y < -10) {
         p.y = this.boundsHeight + 10;
       }
+    }
+
+    for (let i = 0; i < this.fxCapacity; i += 1) {
+      const fp = this.fxParticles[i];
+      if (!fp.active) {
+        continue;
+      }
+      fp.life -= dt;
+      if (fp.life <= 0) {
+        fp.active = false;
+        continue;
+      }
+      fp.x += fp.vx * dt * motionScale;
+      fp.y += fp.vy * dt * motionScale;
+      fp.vx *= 0.96;
+      fp.vy *= 0.96;
     }
   }
 
@@ -100,6 +168,24 @@ export class ParticlePool {
       ctx.globalAlpha = alpha;
       ctx.beginPath();
       ctx.arc(swayX, p.y, p.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    for (let i = 0; i < this.fxCapacity; i += 1) {
+      const fp = this.fxParticles[i];
+      if (!fp.active) {
+        continue;
+      }
+      const alpha = Math.max(0, fp.life / fp.maxLife);
+      ctx.fillStyle = fp.color;
+      ctx.globalAlpha = alpha * 0.35;
+      ctx.beginPath();
+      ctx.arc(fp.x, fp.y, fp.radius * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.globalAlpha = alpha * 0.9;
+      ctx.beginPath();
+      ctx.arc(fp.x, fp.y, fp.radius, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();

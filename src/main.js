@@ -12,6 +12,13 @@ import {
 import { Engine } from './core/engine.js';
 import { InputManager } from './core/input.js';
 import { StateMachine } from './core/stateMachine.js';
+import { createExitPortal, updateExitPortal } from './entities/exitPortal.js';
+import {
+  HYPHAE_KINDS,
+  createHyphaeBridge,
+  maintainPlayerBridgeSafety,
+  updateHyphaeNetwork,
+} from './entities/hyphaeBridge.js';
 import { Player } from './entities/player.js';
 import {
   PRISM_KINDS,
@@ -30,24 +37,24 @@ import { Camera } from './world/camera.js';
 import { Tilemap } from './world/tilemap.js';
 
 // Temporary 30x18 layout used only while level layouts remain Phase 3 placeholders.
-const PHASE8_SANDBOX_LAYOUT = Object.freeze([
+const PHASE11_SANDBOX_LAYOUT = Object.freeze([
   '##############################',
-  '#............................#',
-  '#............................#',
-  '#.....OO............###......#',
-  '#.....OO............#........#',
-  '#...................#........#',
-  '#...........####.............#',
-  '#...........#..#...#.........#',
+  '#......................~~~...#',
+  '#......................~~~...#',
+  '#.....OO............###~~~...#',
+  '#.....OO............#..~~~...#',
+  '#...................#..~~~...#',
+  '#...........####.......~~~...#',
+  '#...........#..#...#...~~~...#',
   '#.................#....~~~...#',
   '#......................~~~...#',
   '#......................~~~...#',
-  '#.......O....................#',
-  '#.......O......OO............#',
-  '#..............OO............#',
-  '#............................#',
-  '#............................#',
-  '#............................#',
+  '#.......O..............~~~...#',
+  '#.......O......OO......~~~...#',
+  '#..............OO......~~~...#',
+  '#......................~~~...#',
+  '#......................~~~...#',
+  '#......................~~~...#',
   '##############################',
 ]);
 
@@ -64,10 +71,36 @@ const PHASE10_SANDBOX_PRISMS = Object.freeze([
 
 const PHASE10_SANDBOX_RECEPTORS = Object.freeze([
   { id: 'r1', col: 4, row: 9, latched: false },
-  { id: 'r2', col: 21, row: 9, latched: true },
+  { id: 'r2', col: 21, row: 9, latched: false },
 ]);
 
-function hydrateChamberOptics(level) {
+const PHASE11_SANDBOX_BRIDGES = Object.freeze([
+  {
+    id: 'c1',
+    kind: HYPHAE_KINDS.CORRIDOR,
+    tiles: [
+      { col: 10, row: 9 },
+      { col: 11, row: 9 },
+      { col: 12, row: 9 },
+      { col: 13, row: 9 },
+    ],
+    requiredReceptors: ['r1'],
+    gateMode: 'all',
+  },
+  {
+    id: 'b1',
+    kind: HYPHAE_KINDS.BRIDGE,
+    tiles: [
+      { col: 23, row: 9 },
+      { col: 24, row: 9 },
+      { col: 25, row: 9 },
+    ],
+    requiredReceptors: ['r2'],
+    gateMode: 'all',
+  },
+]);
+
+function hydrateChamberWorld(level) {
   const usingSandboxLayout = !Array.isArray(level?.layout) || level.layout.length === 0;
   const rawEmitters =
     Array.isArray(level?.emitters) && level.emitters.length > 0
@@ -87,11 +120,24 @@ function hydrateChamberOptics(level) {
       : usingSandboxLayout
         ? PHASE10_SANDBOX_RECEPTORS
         : [];
+  const rawBridges =
+    Array.isArray(level?.bridges) && level.bridges.length > 0
+      ? level.bridges
+      : usingSandboxLayout
+        ? PHASE11_SANDBOX_BRIDGES
+        : [];
+  const rawPortal = level?.exitPortal ?? { col: 27, row: 9, requiredReceptors: ['r2'] };
+  const portalWithFallback =
+    usingSandboxLayout && (!rawPortal.requiredReceptors || rawPortal.requiredReceptors.length === 0)
+      ? { ...rawPortal, requiredReceptors: ['r2'] }
+      : rawPortal;
 
   return {
     emitters: rawEmitters.map((em) => createEmitter(em)),
     prisms: rawPrisms.map((p) => createPrism(p)),
     receptors: rawReceptors.map((r) => createReceptor(r)),
+    bridges: rawBridges.map((b) => createHyphaeBridge(b)),
+    exitPortal: createExitPortal(portalWithFallback),
   };
 }
 
@@ -207,20 +253,22 @@ function registerApplicationStates(
         const layout =
           Array.isArray(level?.layout) && level.layout.length > 0
             ? level.layout
-            : PHASE8_SANDBOX_LAYOUT;
+            : PHASE11_SANDBOX_LAYOUT;
         const tilemap = new Tilemap(layout);
-        const { emitters, prisms, receptors } = hydrateChamberOptics(level);
+        const { emitters, prisms, receptors, bridges, exitPortal } = hydrateChamberWorld(level);
 
         worldState.level = level;
         worldState.tilemap = tilemap;
         worldState.emitters = emitters;
         worldState.prisms = prisms;
         worldState.receptors = receptors;
+        worldState.bridges = bridges;
+        worldState.exitPortal = exitPortal;
         worldState.beams = computeOpticalBeams(worldState);
         worldState.beamsDirty = false;
 
         player.spawnFromLevel(level);
-        const settled = tilemap.resolveCircleCollisions(player.x, player.y, player.radius);
+        const settled = tilemap.resolveCircleCollisions(player.x, player.y, player.radius, bridges);
         player.x = settled.x;
         player.y = settled.y;
 
@@ -243,11 +291,16 @@ function registerApplicationStates(
 
       const tilemap = worldState.tilemap;
       const prisms = worldState.prisms;
+      const bridges = worldState.bridges;
       const peeking = input.isDown('PEEK');
       player.isPeeking = peeking;
 
       // Hold position safely behind cover while Periscope Peek is active.
-      player.update(dt, peeking ? peekAnchorInput : input, { tilemap, prisms });
+      player.update(dt, peeking ? peekAnchorInput : input, {
+        tilemap,
+        prisms,
+        activeBridges: bridges,
+      });
       const interaction = handlePrismInteraction(player, prisms, peeking ? null : input, tilemap);
       updatePrisms(prisms, dt);
 
@@ -256,6 +309,9 @@ function registerApplicationStates(
         worldState.beamsDirty = false;
       }
       updateReceptors(worldState.receptors, worldState.beams, dt);
+      updateHyphaeNetwork(bridges, worldState.receptors, player, dt, tilemap.tileSize);
+      maintainPlayerBridgeSafety(player, tilemap, bridges);
+      updateExitPortal(worldState.exitPortal, worldState.receptors, dt);
 
       camera.update(dt, {
         target: player,
@@ -265,7 +321,7 @@ function registerApplicationStates(
         screenShakeEnabled: menuManager.settings.screenShake,
       });
 
-      renderer.update(dt);
+      renderer.update(dt, null, bridges);
     },
     render: (ctx) => renderer.render(worldState, { ctx, hudRenderer: renderPlayingHud }),
   });
@@ -350,16 +406,18 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
   const initialTilemap = new Tilemap(
     Array.isArray(initialLevel?.layout) && initialLevel.layout.length > 0
       ? initialLevel.layout
-      : PHASE8_SANDBOX_LAYOUT
+      : PHASE11_SANDBOX_LAYOUT
   );
-  const initialOptics = hydrateChamberOptics(initialLevel);
+  const initialWorld = hydrateChamberWorld(initialLevel);
 
   const worldState = {
     level: initialLevel,
     tilemap: initialTilemap,
-    emitters: initialOptics.emitters,
-    prisms: initialOptics.prisms,
-    receptors: initialOptics.receptors,
+    emitters: initialWorld.emitters,
+    prisms: initialWorld.prisms,
+    receptors: initialWorld.receptors,
+    bridges: initialWorld.bridges,
+    exitPortal: initialWorld.exitPortal,
     beams: [],
     beamsDirty: true,
     player,
@@ -442,6 +500,8 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     prisms: worldState.prisms,
     emitters: worldState.emitters,
     receptors: worldState.receptors,
+    bridges: worldState.bridges,
+    exitPortal: worldState.exitPortal,
     beams: worldState.beams,
     camera,
     renderer,
