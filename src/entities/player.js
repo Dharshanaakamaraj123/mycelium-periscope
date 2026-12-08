@@ -43,9 +43,11 @@ export class Player {
   }
 
   spawn({ col = 2, row = 9, facing = 0 } = {}) {
-    const dir = normalizeDirIndex(facing);
-    this.x = (col + 0.5) * TILE_SIZE;
-    this.y = (row + 0.5) * TILE_SIZE;
+    const safeCol = typeof col === 'number' && Number.isFinite(col) ? col : 2;
+    const safeRow = typeof row === 'number' && Number.isFinite(row) ? row : 9;
+    const dir = normalizeDirIndex(typeof facing === 'number' && Number.isFinite(facing) ? facing : 0);
+    this.x = (safeCol + 0.5) * TILE_SIZE;
+    this.y = (safeRow + 0.5) * TILE_SIZE;
     this.vx = 0;
     this.vy = 0;
     this.facing = dir;
@@ -63,9 +65,9 @@ export class Player {
   spawnFromLevel(levelDescriptor) {
     const spawnData = levelDescriptor?.spawn ?? {};
     this.spawn({
-      col: typeof spawnData.col === 'number' ? spawnData.col : 2,
-      row: typeof spawnData.row === 'number' ? spawnData.row : 9,
-      facing: typeof spawnData.facing === 'number' ? spawnData.facing : 0,
+      col: typeof spawnData.col === 'number' && Number.isFinite(spawnData.col) ? spawnData.col : 2,
+      row: typeof spawnData.row === 'number' && Number.isFinite(spawnData.row) ? spawnData.row : 9,
+      facing: typeof spawnData.facing === 'number' && Number.isFinite(spawnData.facing) ? spawnData.facing : 0,
     });
   }
 
@@ -85,7 +87,7 @@ export class Player {
     return Math.hypot(this.vx, this.vy);
   }
 
-  update(dt, input = null) {
+  update(dt, input = null, collisionContext = null) {
     if (typeof dt !== 'number' || !Number.isFinite(dt) || dt <= 0) {
       return;
     }
@@ -138,9 +140,33 @@ export class Player {
       this.vy += (dvy / dvLen) * maxStep;
     }
 
-    // Pure delta-time position update (collision/physics deferred to Phase 7).
-    this.x += this.vx * dt;
-    this.y += this.vy * dt;
+    // Delta-time position update with optional Phase 7 tilemap collision resolution.
+    const desiredDx = this.vx * dt;
+    const desiredDy = this.vy * dt;
+    const tilemap = collisionContext?.tilemap ?? null;
+    const activeBridges = collisionContext?.activeBridges ?? null;
+
+    if (tilemap && typeof tilemap.resolveCircleMovement === 'function') {
+      const resolved = tilemap.resolveCircleMovement(
+        this.x,
+        this.y,
+        desiredDx,
+        desiredDy,
+        this.radius,
+        activeBridges
+      );
+      this.x = resolved.x;
+      this.y = resolved.y;
+      if (resolved.hitX) {
+        this.vx = 0;
+      }
+      if (resolved.hitY) {
+        this.vy = 0;
+      }
+    } else {
+      this.x += desiredDx;
+      this.y += desiredDy;
+    }
 
     if (hasMoveInput) {
       this.facing = vectorToDirIndex(moveX, moveY);

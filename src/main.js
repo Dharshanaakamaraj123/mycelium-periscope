@@ -4,7 +4,15 @@
  * StateMachine, InputManager, SaveManager, and Phase 4 MenuManager on the 960x576 canvas.
  */
 
-import { CANVAS_HEIGHT, CANVAS_WIDTH, GAME_STATES, GRID_COLS, GRID_ROWS, TILE_SIZE } from './config.js';
+import {
+  CANVAS_HEIGHT,
+  CANVAS_WIDTH,
+  GAME_STATES,
+  GRID_COLS,
+  GRID_ROWS,
+  TILE_SIZE,
+  TILE_TYPES,
+} from './config.js';
 import { Engine } from './core/engine.js';
 import { InputManager } from './core/input.js';
 import { StateMachine } from './core/stateMachine.js';
@@ -13,6 +21,29 @@ import { getLevelById } from './levels/index.js';
 import { renderPlayer } from './render/playerRenderer.js';
 import { SaveManager } from './systems/saveManager.js';
 import { MENU_SCREENS, MenuManager } from './ui/menus.js';
+import { Tilemap } from './world/tilemap.js';
+
+// Temporary 30x18 Phase 7 collision sandbox used only while level layouts are Phase 3 placeholders.
+const PHASE7_TEST_LAYOUT = Object.freeze([
+  '##############################',
+  '#............................#',
+  '#............................#',
+  '#.....OO............###......#',
+  '#.....OO............#........#',
+  '#...................#........#',
+  '#...........####.............#',
+  '#...........#..#...#.........#',
+  '#.................#....~~~...#',
+  '#......................~~~...#',
+  '#......................~~~...#',
+  '#.......O....................#',
+  '#.......O......OO............#',
+  '#..............OO............#',
+  '#............................#',
+  '#............................#',
+  '#............................#',
+  '##############################',
+]);
 
 function renderPlaceholderOverlay(ctx, title, subtitle, hint) {
   ctx.save();
@@ -46,12 +77,12 @@ function renderFatalError(ctx, message) {
   );
 }
 
-function renderPlayingFloorBackdrop(ctx, level, player) {
+function renderPlayingFloorBackdrop(ctx, level, tilemap, player) {
   ctx.save();
   ctx.fillStyle = level?.palette?.floorTint ?? '#0b111b';
   ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-  // Subtle 32x32 reference grid (environment renderer & collision arrive in Phases 7-8)
+  // Subtle 32x32 reference grid (full atmospheric environment renderer arrives in Phase 8)
   ctx.strokeStyle = 'rgba(59, 232, 208, 0.06)';
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -67,6 +98,34 @@ function renderPlayingFloorBackdrop(ctx, level, player) {
   }
   ctx.stroke();
 
+  // Render solid walls, pillars, and chasms from Tilemap for Phase 7 collision feedback
+  if (tilemap) {
+    const wallTint = level?.palette?.wallTint ?? '#1b2636';
+    for (let row = 0; row < tilemap.rows; row += 1) {
+      for (let col = 0; col < tilemap.cols; col += 1) {
+        const tile = tilemap.getTile(col, row);
+        const x = col * TILE_SIZE;
+        const y = row * TILE_SIZE;
+        if (tile === TILE_TYPES.WALL) {
+          ctx.fillStyle = wallTint;
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.strokeStyle = 'rgba(59, 232, 208, 0.18)';
+          ctx.strokeRect(x + 0.5, y + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
+        } else if (tile === TILE_TYPES.PILLAR) {
+          ctx.fillStyle = '#243548';
+          ctx.fillRect(x + 3, y + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+          ctx.strokeStyle = 'rgba(245, 182, 66, 0.35)';
+          ctx.strokeRect(x + 3.5, y + 3.5, TILE_SIZE - 7, TILE_SIZE - 7);
+        } else if (tile === TILE_TYPES.CHASM) {
+          ctx.fillStyle = '#04060b';
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.strokeStyle = 'rgba(68, 214, 255, 0.16)';
+          ctx.strokeRect(x + 1, y + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+        }
+      }
+    }
+  }
+
   // Spawn beacon marker from level data
   const spawn = level?.spawn ?? { col: 2, row: 9 };
   const spawnX = (spawn.col + 0.5) * TILE_SIZE;
@@ -79,8 +138,8 @@ function renderPlayingFloorBackdrop(ctx, level, player) {
 
   renderPlayer(ctx, player);
 
-  // Minimal Phase 6 status strip
-  ctx.fillStyle = 'rgba(5, 8, 14, 0.82)';
+  // Minimal Phase 7 status strip
+  ctx.fillStyle = 'rgba(5, 8, 14, 0.85)';
   ctx.fillRect(0, CANVAS_HEIGHT - 30, CANVAS_WIDTH, 30);
   ctx.strokeStyle = 'rgba(59, 232, 208, 0.22)';
   ctx.beginPath();
@@ -88,11 +147,12 @@ function renderPlayingFloorBackdrop(ctx, level, player) {
   ctx.lineTo(CANVAS_WIDTH, CANVAS_HEIGHT - 30);
   ctx.stroke();
 
+  const tilePos = tilemap ? tilemap.worldToTile(player.x, player.y) : { col: 0, row: 0 };
   ctx.textAlign = 'left';
   ctx.fillStyle = '#3be8d0';
   ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(
-    `0${level?.id ?? 1} · ${level?.name ?? 'The Fungal Entrance'}   |   State: ${player.animationState.toUpperCase()}   |   Lantern: ${player.lanternBright ? 'BRIGHT' : 'DIM'}`,
+    `0${level?.id ?? 1} · ${level?.name ?? 'The Fungal Entrance'}   |   ${player.animationState.toUpperCase()}   |   Tile (${tilePos.col}, ${tilePos.row})`,
     16,
     CANVAS_HEIGHT - 11
   );
@@ -104,7 +164,7 @@ function renderPlayingFloorBackdrop(ctx, level, player) {
   ctx.restore();
 }
 
-function registerApplicationStates(stateMachine, { menuManager, input, player, activeLevelRef }) {
+function registerApplicationStates(stateMachine, { menuManager, input, player, activeLevelRef, activeTilemapRef }) {
   const menuStateHandler = {
     enter: () => {
       input.clear();
@@ -128,7 +188,18 @@ function registerApplicationStates(stateMachine, { menuManager, input, player, a
         const requestedId = payload?.levelId ?? 1;
         const level = getLevelById(requestedId) ?? getLevelById(1);
         activeLevelRef.current = level;
+        const layout = Array.isArray(level?.layout) && level.layout.length > 0
+          ? level.layout
+          : PHASE7_TEST_LAYOUT;
+        activeTilemapRef.current = new Tilemap(layout);
         player.spawnFromLevel(level);
+        const settled = activeTilemapRef.current.resolveCircleCollisions(
+          player.x,
+          player.y,
+          player.radius
+        );
+        player.x = settled.x;
+        player.y = settled.y;
       }
     },
     exit: () => {
@@ -140,9 +211,10 @@ function registerApplicationStates(stateMachine, { menuManager, input, player, a
         stateMachine.transition(GAME_STATES.PAUSED);
         return;
       }
-      player.update(dt, input);
+      player.update(dt, input, { tilemap: activeTilemapRef.current });
     },
-    render: (ctx) => renderPlayingFloorBackdrop(ctx, activeLevelRef.current, player),
+    render: (ctx) =>
+      renderPlayingFloorBackdrop(ctx, activeLevelRef.current, activeTilemapRef.current, player),
   });
 
   stateMachine.register(GAME_STATES.PAUSED, {
@@ -159,7 +231,7 @@ function registerApplicationStates(stateMachine, { menuManager, input, player, a
       }
     },
     render: (ctx) => {
-      renderPlayingFloorBackdrop(ctx, activeLevelRef.current, player);
+      renderPlayingFloorBackdrop(ctx, activeLevelRef.current, activeTilemapRef.current, player);
       ctx.save();
       ctx.fillStyle = 'rgba(4, 6, 11, 0.72)';
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
@@ -216,7 +288,15 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
   const saveManager = new SaveManager();
   const input = new InputManager();
   const player = new Player();
-  const activeLevelRef = { current: getLevelById(1) };
+  const initialLevel = getLevelById(1);
+  const activeLevelRef = { current: initialLevel };
+  const activeTilemapRef = {
+    current: new Tilemap(
+      Array.isArray(initialLevel?.layout) && initialLevel.layout.length > 0
+        ? initialLevel.layout
+        : PHASE7_TEST_LAYOUT
+    ),
+  };
 
   const stateMachine = new StateMachine(GAME_STATES.TITLE, {
     onTransition: (nextState) => {
@@ -257,7 +337,13 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     },
   });
 
-  registerApplicationStates(stateMachine, { menuManager, input, player, activeLevelRef });
+  registerApplicationStates(stateMachine, {
+    menuManager,
+    input,
+    player,
+    activeLevelRef,
+    activeTilemapRef,
+  });
 
   input.setRawKeyListener((event) => {
     stateMachine.handleKeyDown(event);
@@ -273,7 +359,16 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     },
   });
 
-  return { engine, stateMachine, input, menuManager, saveManager, player, ctx };
+  return {
+    engine,
+    stateMachine,
+    input,
+    menuManager,
+    saveManager,
+    player,
+    tilemap: activeTilemapRef.current,
+    ctx,
+  };
 }
 
 function bootstrap() {

@@ -43,3 +43,62 @@ export function vectorToDirIndex(dx, dy) {
   const octant = Math.round(angle / (Math.PI / 4));
   return normalizeDirIndex(octant);
 }
+
+export function circleIntersectsAABB(cx, cy, radius, minX, minY, maxX, maxY) {
+  const closestX = clamp(cx, minX, maxX);
+  const closestY = clamp(cy, minY, maxY);
+  const dx = cx - closestX;
+  const dy = cy - closestY;
+  return dx * dx + dy * dy < radius * radius;
+}
+
+/**
+ * Resolves overlap between a circle and an axis-aligned bounding box.
+ * Writes corrected { x, y, collided } into `out` to avoid per-step allocations.
+ */
+export function resolveCircleAABB(cx, cy, radius, minX, minY, maxX, maxY, out = { x: cx, y: cy, collided: false }) {
+  const closestX = clamp(cx, minX, maxX);
+  const closestY = clamp(cy, minY, maxY);
+  const dx = cx - closestX;
+  const dy = cy - closestY;
+  const distSq = dx * dx + dy * dy;
+
+  if (distSq >= radius * radius) {
+    out.x = cx;
+    out.y = cy;
+    out.collided = false;
+    return out;
+  }
+
+  if (distSq > 1e-9) {
+    const dist = Math.sqrt(distSq);
+    const push = radius - dist;
+    out.x = cx + (dx / dist) * push;
+    out.y = cy + (dy / dist) * push;
+    out.collided = true;
+    return out;
+  }
+
+  // Fallback if circle center lies strictly inside the AABB: push out via nearest edge.
+  const leftPen = cx - minX;
+  const rightPen = maxX - cx;
+  const topPen = cy - minY;
+  const bottomPen = maxY - cy;
+  const minPen = Math.min(leftPen, rightPen, topPen, bottomPen);
+
+  if (minPen === leftPen) {
+    out.x = minX - radius;
+    out.y = cy;
+  } else if (minPen === rightPen) {
+    out.x = maxX + radius;
+    out.y = cy;
+  } else if (minPen === topPen) {
+    out.x = cx;
+    out.y = minY - radius;
+  } else {
+    out.x = cx;
+    out.y = maxY + radius;
+  }
+  out.collided = true;
+  return out;
+}
