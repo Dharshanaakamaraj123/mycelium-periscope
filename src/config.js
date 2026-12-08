@@ -29,6 +29,14 @@ export const PLAYER_CONFIG = Object.freeze({
   lanternRadiusBright: 104,
 });
 
+export const PRISM_CONFIG = Object.freeze({
+  radius: 11,
+  interactRadius: 46,
+  rotateCooldown: 0.14,
+  visualTurnSpeed: 16,
+  stepIndices: 2, // 2 * 45deg = exact 90-degree rotation step
+});
+
 export const GAME_STATES = Object.freeze({
   TITLE: 'TITLE',
   LEVEL_SELECT: 'LEVEL_SELECT',

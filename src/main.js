@@ -13,6 +13,13 @@ import { Engine } from './core/engine.js';
 import { InputManager } from './core/input.js';
 import { StateMachine } from './core/stateMachine.js';
 import { Player } from './entities/player.js';
+import {
+  PRISM_KINDS,
+  createEmitter,
+  createPrism,
+  handlePrismInteraction,
+  updatePrisms,
+} from './entities/prism.js';
 import { getLevelById } from './levels/index.js';
 import { Renderer } from './render/renderer.js';
 import { SaveManager } from './systems/saveManager.js';
@@ -43,6 +50,31 @@ const PHASE8_SANDBOX_LAYOUT = Object.freeze([
 ]);
 
 const ZERO_MOVE_VECTOR = Object.freeze({ x: 0, y: 0 });
+
+const PHASE9_SANDBOX_EMITTERS = Object.freeze([
+  { id: 'em1', col: 4, row: 4, dir: 0 },
+]);
+
+const PHASE9_SANDBOX_PRISMS = Object.freeze([
+  { id: 'p1', col: 6, row: 9, kind: PRISM_KINDS.STALK, dir: 0 },
+  { id: 'p2', col: 9, row: 6, kind: PRISM_KINDS.SPLITTER, dir: 2, splitOffset: 2 },
+]);
+
+function hydrateChamberOptics(level) {
+  const rawEmitters =
+    Array.isArray(level?.emitters) && level.emitters.length > 0
+      ? level.emitters
+      : PHASE9_SANDBOX_EMITTERS;
+  const rawPrisms =
+    Array.isArray(level?.prisms) && level.prisms.length > 0
+      ? level.prisms
+      : PHASE9_SANDBOX_PRISMS;
+
+  return {
+    emitters: rawEmitters.map((em) => createEmitter(em)),
+    prisms: rawPrisms.map((p) => createPrism(p)),
+  };
+}
 
 function renderPlaceholderOverlay(ctx, title, subtitle, hint) {
   ctx.save();
@@ -103,7 +135,11 @@ function renderPlayingHud(ctx, worldState) {
   ctx.textAlign = 'right';
   ctx.fillStyle = '#8aa3b8';
   ctx.font = '500 12px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText('[WASD/Arrows] Move  ·  [Shift] Sneak  ·  [Tab/C] Peek  ·  [F] Lantern  ·  [Esc/P] Pause', CANVAS_WIDTH - 16, CANVAS_HEIGHT - 11);
+  ctx.fillText(
+    '[WASD/Arrows] Move · [Shift] Sneak · [Q/E] Rotate · [Tab/C] Peek · [F] Lantern · [Esc/P] Pause',
+    CANVAS_WIDTH - 16,
+    CANVAS_HEIGHT - 11
+  );
   ctx.restore();
 }
 
@@ -148,9 +184,12 @@ function registerApplicationStates(
             ? level.layout
             : PHASE8_SANDBOX_LAYOUT;
         const tilemap = new Tilemap(layout);
+        const { emitters, prisms } = hydrateChamberOptics(level);
 
         worldState.level = level;
         worldState.tilemap = tilemap;
+        worldState.emitters = emitters;
+        worldState.prisms = prisms;
 
         player.spawnFromLevel(level);
         const settled = tilemap.resolveCircleCollisions(player.x, player.y, player.radius);
@@ -175,11 +214,14 @@ function registerApplicationStates(
       }
 
       const tilemap = worldState.tilemap;
+      const prisms = worldState.prisms;
       const peeking = input.isDown('PEEK');
       player.isPeeking = peeking;
 
       // Hold position safely behind cover while Periscope Peek is active.
-      player.update(dt, peeking ? peekAnchorInput : input, { tilemap });
+      player.update(dt, peeking ? peekAnchorInput : input, { tilemap, prisms });
+      handlePrismInteraction(player, prisms, peeking ? null : input, tilemap);
+      updatePrisms(prisms, dt);
 
       camera.update(dt, {
         target: player,
@@ -276,10 +318,13 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
       ? initialLevel.layout
       : PHASE8_SANDBOX_LAYOUT
   );
+  const initialOptics = hydrateChamberOptics(initialLevel);
 
   const worldState = {
     level: initialLevel,
     tilemap: initialTilemap,
+    emitters: initialOptics.emitters,
+    prisms: initialOptics.prisms,
     player,
     camera,
   };
@@ -355,6 +400,8 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     saveManager,
     player,
     tilemap: worldState.tilemap,
+    prisms: worldState.prisms,
+    emitters: worldState.emitters,
     camera,
     renderer,
     ctx,

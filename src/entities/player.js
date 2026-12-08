@@ -6,6 +6,7 @@
 
 import { PLAYER_CONFIG, TILE_SIZE } from '../config.js';
 import { normalizeDirIndex, shortestAngleDiff, vectorToDirIndex } from '../core/math.js';
+import { resolvePlayerVsPrisms } from './prism.js';
 
 export const PLAYER_ANIMATION_STATES = Object.freeze({
   IDLE: 'idle',
@@ -145,6 +146,7 @@ export class Player {
     const desiredDy = this.vy * dt;
     const tilemap = collisionContext?.tilemap ?? null;
     const activeBridges = collisionContext?.activeBridges ?? null;
+    const prisms = collisionContext?.prisms ?? null;
 
     if (tilemap && typeof tilemap.resolveCircleMovement === 'function') {
       const resolved = tilemap.resolveCircleMovement(
@@ -163,9 +165,23 @@ export class Player {
       if (resolved.hitY) {
         this.vy = 0;
       }
+
+      if (prisms && resolvePlayerVsPrisms(this, prisms)) {
+        const resettled = tilemap.resolveCircleCollisions(
+          this.x,
+          this.y,
+          this.radius,
+          activeBridges
+        );
+        this.x = resettled.x;
+        this.y = resettled.y;
+      }
     } else {
       this.x += desiredDx;
       this.y += desiredDy;
+      if (prisms) {
+        resolvePlayerVsPrisms(this, prisms);
+      }
     }
 
     if (hasMoveInput) {
