@@ -66,9 +66,10 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
 }
 
 export class MenuManager {
-  constructor({ saveManager = null, onAnnounce = null } = {}) {
+  constructor({ saveManager = null, onAnnounce = null, onScreenChange = null } = {}) {
     this.saveManager = saveManager;
     this.onAnnounce = onAnnounce;
+    this.onScreenChange = typeof onScreenChange === 'function' ? onScreenChange : null;
     this.atmosphere = new MenuAtmosphere();
 
     this.currentScreen = MENU_SCREENS.TITLE;
@@ -145,6 +146,30 @@ export class MenuManager {
     this.statusMessage = '';
     this.statusTimer = 0;
     this._syncSelectedIndexForScreen(nextScreen);
+    this.announceCurrentFocus();
+    if (this.onScreenChange) {
+      this.onScreenChange(nextScreen, this.previousScreen);
+    }
+  }
+
+  /**
+   * Snaps the menu cleanly to the requested screen without crossfade or onScreenChange recursion.
+   */
+  syncScreen(screen) {
+    if (!Object.values(MENU_SCREENS).includes(screen)) {
+      return false;
+    }
+    this.currentScreen = screen;
+    this.previousScreen = null;
+    this.transitionProgress = 1;
+    this.statusMessage = '';
+    this.statusTimer = 0;
+    this._syncSelectedIndexForScreen(screen);
+    this.announceCurrentFocus();
+    return true;
+  }
+
+  announceCurrentFocus() {
     this._announceCurrentFocus();
   }
 
