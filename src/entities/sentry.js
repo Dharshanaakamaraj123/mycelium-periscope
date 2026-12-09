@@ -4,7 +4,7 @@
  * Tier 2 module — Phase 13 implementation (Phase 14 adds stealth gauge & alert consequences).
  */
 
-import { SENTRY_CONFIG, TILE_SIZE } from '../config.js';
+import { SENTRY_CONFIG, STEALTH_CONFIG, TILE_SIZE } from '../config.js';
 import { clamp, shortestAngleDiff } from '../core/math.js';
 
 export const SENTRY_STATES = Object.freeze({
@@ -12,6 +12,12 @@ export const SENTRY_STATES = Object.freeze({
   INVESTIGATE: 'INVESTIGATE',
   RETURN: 'RETURN',
   DISABLED: 'DISABLED',
+});
+
+export const SENTRY_ALERT_LEVELS = Object.freeze({
+  CALM: 'CALM',
+  SUSPICIOUS: 'SUSPICIOUS',
+  ALERT: 'ALERT',
 });
 
 function normalizeWaypoint(wp, tileSize = TILE_SIZE) {
@@ -173,6 +179,8 @@ export function createSentry({
     stallTimer: 0,
 
     detection: 0,
+    alertLevel: SENTRY_ALERT_LEVELS.CALM,
+    lastKnownTarget: null,
     canSeeTarget: false,
 
     walkCycle: 0,
@@ -196,17 +204,21 @@ export function hasLineOfSight(x1, y1, x2, y2, tilemap = null) {
   return hit.t >= dist - 1e-2;
 }
 
-export function isPointInSentryVision(sentry, px, py, tilemap = null) {
+export function isPointInSentryVision(sentry, px, py, tilemap = null, maxRange = null) {
   if (!sentry || sentry.state === SENTRY_STATES.DISABLED) {
     return false;
   }
   if (!Number.isFinite(px) || !Number.isFinite(py)) {
     return false;
   }
+  const effectiveRange =
+    typeof maxRange === 'number' && Number.isFinite(maxRange) && maxRange >= 0
+      ? maxRange
+      : sentry.viewRange;
   const dx = px - sentry.x;
   const dy = py - sentry.y;
   const dist = Math.hypot(dx, dy);
-  if (dist > sentry.viewRange) {
+  if (dist > effectiveRange) {
     return false;
   }
   if (dist <= 1e-4) {
@@ -285,6 +297,9 @@ export function disableSentry(sentry) {
   sentry.state = SENTRY_STATES.DISABLED;
   sentry.vx = 0;
   sentry.vy = 0;
+  sentry.detection = 0;
+  sentry.alertLevel = SENTRY_ALERT_LEVELS.CALM;
+  sentry.lastKnownTarget = null;
   sentry.canSeeTarget = false;
   sentry.visionPolyLength = 0;
 }
@@ -398,6 +413,9 @@ export function updateSentry(sentry, dt, { tilemap = null, target = null } = {})
   if (sentry.state === SENTRY_STATES.DISABLED) {
     sentry.vx = 0;
     sentry.vy = 0;
+    sentry.detection = 0;
+    sentry.alertLevel = SENTRY_ALERT_LEVELS.CALM;
+    sentry.lastKnownTarget = null;
     sentry.canSeeTarget = false;
     sentry.visionPolyLength = 0;
     return;
@@ -441,11 +459,15 @@ export function updateSentry(sentry, dt, { tilemap = null, target = null } = {})
     if (!sentry.investigateTarget) {
       sentry.state = SENTRY_STATES.RETURN;
     } else {
+      const moveFactor =
+        sentry.alertLevel === SENTRY_ALERT_LEVELS.ALERT
+          ? STEALTH_CONFIG.alertSpeedFactor
+          : SENTRY_CONFIG.investigateSpeedFactor;
       const { arrived } = moveTowardTarget(
         sentry,
         sentry.investigateTarget.x,
         sentry.investigateTarget.y,
-        sentry.speed * SENTRY_CONFIG.investigateSpeedFactor,
+        sentry.speed * moveFactor,
         dt,
         tilemap
       );

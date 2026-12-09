@@ -72,6 +72,21 @@ export const SENTRY_CONFIG = Object.freeze({
   walkCycleRate: 7.5,
 });
 
+export const STEALTH_CONFIG = Object.freeze({
+  sneakRangeMultiplier: 0.72,
+  sneakRateMultiplier: 0.55,
+  lanternBrightRangeMultiplier: 1.25,
+  lanternBrightRateMultiplier: 1.45,
+  peripheralAngleFactor: 0.85,
+  decayRate: 0.45,
+  suspicionThreshold: 0.25,
+  alertThreshold: 0.65,
+  alertSpeedFactor: 1.32,
+  captureDistance: 18,
+  alertPulseRate: 6.5,
+});
+
+
 export const GAME_STATES = Object.freeze({
   TITLE: 'TITLE',
   LEVEL_SELECT: 'LEVEL_SELECT',

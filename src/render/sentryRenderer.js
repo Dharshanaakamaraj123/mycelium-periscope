@@ -3,14 +3,25 @@
  * Tier 4 module — Phase 13 read-only presentation of Sentry AI states and vision polygons.
  */
 
-import { SENTRY_STATES } from '../entities/sentry.js';
+import { SENTRY_ALERT_LEVELS, SENTRY_STATES } from '../entities/sentry.js';
 
 function getConeColors(sentry) {
-  if (sentry.state === SENTRY_STATES.INVESTIGATE || sentry.canSeeTarget) {
+  if (sentry.alertLevel === SENTRY_ALERT_LEVELS.ALERT) {
     return {
-      inner: 'rgba(245, 182, 66, 0.28)',
-      outer: 'rgba(245, 182, 66, 0.04)',
-      edge: 'rgba(255, 200, 92, 0.55)',
+      inner: 'rgba(255, 82, 92, 0.36)',
+      outer: 'rgba(255, 72, 82, 0.06)',
+      edge: 'rgba(255, 118, 124, 0.72)',
+    };
+  }
+  if (
+    sentry.alertLevel === SENTRY_ALERT_LEVELS.SUSPICIOUS ||
+    sentry.state === SENTRY_STATES.INVESTIGATE ||
+    sentry.canSeeTarget
+  ) {
+    return {
+      inner: 'rgba(245, 182, 66, 0.30)',
+      outer: 'rgba(245, 182, 66, 0.05)',
+      edge: 'rgba(255, 200, 92, 0.58)',
     };
   }
   if (sentry.state === SENTRY_STATES.RETURN) {
@@ -64,7 +75,12 @@ export function renderSentryCones(ctx, sentries = [], accessibility = null) {
     ctx.fillStyle = grad;
     ctx.fill();
 
-    if (highContrast || sentry.state === SENTRY_STATES.INVESTIGATE || sentry.canSeeTarget) {
+    if (
+      highContrast ||
+      sentry.alertLevel === SENTRY_ALERT_LEVELS.ALERT ||
+      sentry.state === SENTRY_STATES.INVESTIGATE ||
+      sentry.canSeeTarget
+    ) {
       ctx.strokeStyle = highContrast ? '#ffe082' : colors.edge;
       ctx.lineWidth = highContrast ? 1.5 : 1;
       ctx.setLineDash([5, 4]);
@@ -89,8 +105,11 @@ export function renderSentries(ctx, sentries = [], accessibility = null) {
     }
 
     const isDisabled = sentry.state === SENTRY_STATES.DISABLED;
+    const isAlerted = sentry.alertLevel === SENTRY_ALERT_LEVELS.ALERT;
     const isInvestigating = sentry.state === SENTRY_STATES.INVESTIGATE;
+    const isSuspicious = sentry.alertLevel === SENTRY_ALERT_LEVELS.SUSPICIOUS;
     const isReturning = sentry.state === SENTRY_STATES.RETURN;
+    const detection = Math.max(0, Math.min(1, sentry.detection || 0));
     const speed = Math.hypot(sentry.vx, sentry.vy);
     const legSwing = speed > 2 ? Math.sin(sentry.walkCycle) * 2.6 : 0;
     const hoverBob = isDisabled ? 0 : Math.sin(sentry.animationTime * 3.2 + i) * 0.7;
@@ -128,9 +147,11 @@ export function renderSentries(ctx, sentries = [], accessibility = null) {
       ? '#ffe082'
       : isDisabled
         ? '#4c5968'
-        : isInvestigating
-          ? '#f5b642'
-          : '#c9973e';
+        : isAlerted
+          ? '#ff5a5f'
+          : isInvestigating || isSuspicious
+            ? '#f5b642'
+            : '#c9973e';
     ctx.lineWidth = highContrast ? 2 : 1.5;
     ctx.beginPath();
     ctx.arc(0, 0, sentry.radius ?? 11, 0, Math.PI * 2);
@@ -146,11 +167,13 @@ export function renderSentries(ctx, sentries = [], accessibility = null) {
     // Directional optical visor eye
     const eyeColor = isDisabled
       ? '#4a5565'
-      : isInvestigating || sentry.canSeeTarget
-        ? '#ffbe47'
-        : isReturning
-          ? '#64b8e6'
-          : '#3be8d0';
+      : isAlerted
+        ? '#ff5a5f'
+        : isInvestigating || isSuspicious || sentry.canSeeTarget
+          ? '#ffbe47'
+          : isReturning
+            ? '#64b8e6'
+            : '#3be8d0';
     ctx.fillStyle = eyeColor;
     ctx.beginPath();
     ctx.arc(6.2, 0, 3.3, 0, Math.PI * 2);
@@ -167,20 +190,38 @@ export function renderSentries(ctx, sentries = [], accessibility = null) {
 
     ctx.restore();
 
-    // Subtle status badge above chassis during INVESTIGATE or DISABLED
-    if (isInvestigating) {
+    // Spatial detection fill ring around sentry chassis
+    if (!isDisabled && detection > 0.02) {
+      const ringRadius = (sentry.radius ?? 11) + 4.5;
+      ctx.strokeStyle = isAlerted ? '#ff5a5f' : '#f5b642';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, ringRadius, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * detection);
+      ctx.stroke();
+    }
+
+    // Subtle status badge above chassis during ALERT, INVESTIGATE/SUSPICIOUS, or DISABLED
+    if (isDisabled) {
+      ctx.fillStyle = '#6c7c90';
+      ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('OFF', 0, -16);
+    } else if (isAlerted) {
+      const pulse = 0.72 + 0.28 * Math.sin(sentry.animationTime * 11);
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = '#ff5a5f';
+      ctx.font = '800 14px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('!', 0, -18);
+      ctx.globalAlpha = 1;
+    } else if (isInvestigating || isSuspicious) {
       const pulse = 0.7 + 0.3 * Math.sin(sentry.animationTime * 7);
       ctx.globalAlpha = pulse;
       ctx.fillStyle = '#f5b642';
       ctx.font = '700 13px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('?', 0, -16);
+      ctx.fillText('?', 0, -18);
       ctx.globalAlpha = 1;
-    } else if (isDisabled) {
-      ctx.fillStyle = '#6c7c90';
-      ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('OFF', 0, -15);
     }
 
     ctx.restore();

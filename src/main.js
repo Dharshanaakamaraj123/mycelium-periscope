@@ -4,6 +4,8 @@
  * temporary sandbox fixtures and adding level intro and Exit Portal completion feedback.
  */
 
+import { AudioEngine } from './audio/audioEngine.js';
+import { SfxController } from './audio/sfx.js';
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
@@ -35,6 +37,8 @@ import { getLevelById } from './levels/index.js';
 import { Renderer } from './render/renderer.js';
 import { computeOpticalBeams } from './systems/optics.js';
 import { SaveManager } from './systems/saveManager.js';
+import { createStealthState, updateStealthSystem } from './systems/stealth.js';
+import { renderHud } from './ui/hud.js';
 import { MENU_SCREENS, MenuManager } from './ui/menus.js';
 import { Camera } from './world/camera.js';
 import { Tilemap } from './world/tilemap.js';
@@ -94,84 +98,9 @@ function renderFatalError(ctx, message) {
   );
 }
 
-function renderPlayingHud(ctx, worldState) {
-  const { level, tilemap, player, camera, receptors = [], exitPortal = null, introTimer = 0 } = worldState;
-  const tilePos = tilemap ? tilemap.worldToTile(player.x, player.y) : { col: 0, row: 0 };
-  const modeLabel = camera?.isPeeking ? 'PEEKING' : player.animationState.toUpperCase();
-
-  let activeReceptors = 0;
-  for (let i = 0; i < receptors.length; i += 1) {
-    if (receptors[i].active) {
-      activeReceptors += 1;
-    }
-  }
-
-  const portalStatus = exitPortal?.open ? 'PORTAL OPEN' : 'PORTAL SEALED';
-
-  ctx.save();
-
-  // Level introduction banner (fades cleanly after chamber entry)
-  if (introTimer > 0) {
-    const fade = Math.min(1, introTimer / 0.8);
-    ctx.globalAlpha = fade;
-    ctx.fillStyle = 'rgba(6, 11, 18, 0.86)';
-    ctx.fillRect(CANVAS_WIDTH * 0.5 - 290, 16, 580, 52);
-    ctx.strokeStyle = 'rgba(59, 232, 208, 0.55)';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(CANVAS_WIDTH * 0.5 - 290, 16, 580, 52);
-
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#3be8d0';
-    ctx.font = '700 14px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(
-      `CHAMBER 0${level?.id ?? 1} · ${(level?.name ?? 'The Fungal Entrance').toUpperCase()}`,
-      CANVAS_WIDTH * 0.5,
-      36
-    );
-
-    ctx.fillStyle = '#b9d0e0';
-    ctx.font = '400 12px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(
-      level?.introHint ?? 'Rotate prism stalks (Q/E) to bridge chasms and open the Exit Portal.',
-      CANVAS_WIDTH * 0.5,
-      56
-    );
-    ctx.globalAlpha = 1;
-  }
-
-  // Bottom HUD bar
-  ctx.fillStyle = 'rgba(5, 8, 14, 0.88)';
-  ctx.fillRect(0, CANVAS_HEIGHT - 30, CANVAS_WIDTH, 30);
-  ctx.strokeStyle = 'rgba(59, 232, 208, 0.22)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(0, CANVAS_HEIGHT - 30);
-  ctx.lineTo(CANVAS_WIDTH, CANVAS_HEIGHT - 30);
-  ctx.stroke();
-
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#3be8d0';
-  ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(
-    `0${level?.id ?? 1} · ${level?.name ?? 'The Fungal Entrance'}  |  ${modeLabel}  |  Receptors: ${activeReceptors}/${receptors.length}  |  ${portalStatus}  |  (${tilePos.col}, ${tilePos.row})`,
-    16,
-    CANVAS_HEIGHT - 11
-  );
-
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#8aa3b8';
-  ctx.font = '500 11.5px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(
-    '[WASD/Arrows] Move · [Q/E] Rotate · [Tab/C] Peek · [F] Lantern · [Esc/P] Pause',
-    CANVAS_WIDTH - 16,
-    CANVAS_HEIGHT - 11
-  );
-  ctx.restore();
-}
-
 function registerApplicationStates(
   stateMachine,
-  { menuManager, input, player, camera, renderer, worldState }
+  { menuManager, input, player, camera, renderer, worldState, audioEngine, sfx, announce }
 ) {
   // Zero-allocation input proxy while player holds Tab/C to peek behind cover.
   const peekAnchorInput = {
@@ -181,6 +110,11 @@ function registerApplicationStates(
   };
 
   let clearedChamberInfo = { levelId: 1, levelName: 'The Fungal Entrance' };
+  let failInfo = {
+    levelId: 1,
+    levelName: 'The Fungal Entrance',
+    reason: 'Spotted and intercepted by a Spore-Watcher Sentry.',
+  };
 
   const menuStateHandler = {
     enter: () => {
@@ -204,6 +138,11 @@ function registerApplicationStates(
       player.isPeeking = false;
       camera.isPeeking = false;
 
+      audioEngine.setVolumes({
+        master: menuManager.settings.masterVolume,
+        sfx: menuManager.settings.sfxVolume,
+      });
+
       if (prevState !== GAME_STATES.PAUSED) {
         const requestedId = payload?.levelId ?? 1;
         const level = getLevelById(requestedId) ?? getLevelById(1);
@@ -217,6 +156,7 @@ function registerApplicationStates(
         worldState.bridges = hydrated.bridges;
         worldState.sentries = hydrated.sentries;
         worldState.exitPortal = hydrated.exitPortal;
+        worldState.stealth = createStealthState(level);
         worldState.beams = computeOpticalBeams(worldState);
         worldState.beamsDirty = false;
         worldState.introTimer = INTRO_BANNER_DURATION;
@@ -248,6 +188,9 @@ function registerApplicationStates(
       camera.isPeeking = false;
     },
     update: (dt) => {
+      if (input.wasPressed('MUTE')) {
+        audioEngine.toggleMute();
+      }
       if (input.wasPressed('PAUSE')) {
         stateMachine.transition(GAME_STATES.PAUSED);
         return;
@@ -280,6 +223,27 @@ function registerApplicationStates(
       updateHyphaeNetwork(bridges, worldState.receptors, player, dt, tilemap.tileSize);
       maintainPlayerBridgeSafety(player, tilemap, bridges);
       updateSentries(worldState.sentries, dt, { tilemap, target: player });
+
+      const stealth = updateStealthSystem(worldState, dt);
+      sfx.update(dt);
+      if (stealth?.captured) {
+        sfx.playStealthCue('capture');
+        if (menuManager.settings.screenShake) {
+          camera.addShake(0.45);
+        }
+        stateMachine.transition(GAME_STATES.FAIL, {
+          levelId: worldState.level?.id ?? 1,
+          levelName: worldState.level?.name ?? 'The Fungal Entrance',
+          reason: stealth.captureReason,
+        });
+        return;
+      }
+      if (stealth?.justEnteredAlert) {
+        sfx.playStealthCue('alert');
+      } else if (stealth?.justEnteredSuspicion) {
+        sfx.playStealthCue('suspicion');
+      }
+
       updateExitPortal(worldState.exitPortal, worldState.receptors, dt);
 
       camera.update(dt, {
@@ -290,7 +254,7 @@ function registerApplicationStates(
         screenShakeEnabled: menuManager.settings.screenShake,
       });
 
-      renderer.update(dt, null, bridges);
+      renderer.update(dt, menuManager.settings, bridges);
 
       if (isPlayerAtExitPortal(player, worldState.exitPortal)) {
         stateMachine.transition(GAME_STATES.CHAMBER_CLEAR, {
@@ -299,7 +263,12 @@ function registerApplicationStates(
         });
       }
     },
-    render: (ctx) => renderer.render(worldState, { ctx, hudRenderer: renderPlayingHud }),
+    render: (ctx) =>
+      renderer.render(worldState, {
+        ctx,
+        accessibility: menuManager.settings,
+        hudRenderer: renderHud,
+      }),
   });
 
   stateMachine.register(GAME_STATES.PAUSED, {
@@ -311,6 +280,9 @@ function registerApplicationStates(
     },
     exit: () => input.clear(),
     update: () => {
+      if (input.wasPressed('MUTE')) {
+        audioEngine.toggleMute();
+      }
       if (input.wasPressed('PAUSE')) {
         stateMachine.transition(GAME_STATES.PLAYING);
       } else if (input.wasPressed('CONFIRM')) {
@@ -318,7 +290,11 @@ function registerApplicationStates(
       }
     },
     render: (ctx) => {
-      renderer.render(worldState, { ctx, hudRenderer: renderPlayingHud });
+      renderer.render(worldState, {
+        ctx,
+        accessibility: menuManager.settings,
+        hudRenderer: renderHud,
+      });
       ctx.save();
       ctx.fillStyle = 'rgba(4, 6, 11, 0.72)';
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
@@ -368,10 +344,72 @@ function registerApplicationStates(
       renderPlaceholderOverlay(ctx, title, subtitle, '[Enter / Space / Esc] Return to Title'),
   });
 
-  stateMachine.register(
-    GAME_STATES.FAIL,
-    makeEndPlaceholder('SCOUT COMPROMISED', 'Stealth capture & trap failure handling unlock in Phases 14–16.')
-  );
+  stateMachine.register(GAME_STATES.FAIL, {
+    enter: (_prev, payload) => {
+      input.clear();
+      player.stopMotion();
+      player.isPeeking = false;
+      camera.isPeeking = false;
+      failInfo = {
+        levelId: payload?.levelId ?? worldState.level?.id ?? 1,
+        levelName: payload?.levelName ?? worldState.level?.name ?? 'The Fungal Entrance',
+        reason: payload?.reason || 'Spotted and intercepted by a Spore-Watcher Sentry.',
+      };
+      announce(
+        `Scout compromised in ${failInfo.levelName}. ${failInfo.reason} Press R, Enter, or Space to retry, or Escape to return to title.`
+      );
+    },
+    exit: () => input.clear(),
+    update: () => {
+      if (input.wasPressed('RESTART') || input.wasPressed('CONFIRM')) {
+        stateMachine.transition(GAME_STATES.PLAYING, { levelId: failInfo.levelId });
+      } else if (input.wasPressed('PAUSE')) {
+        stateMachine.transition(GAME_STATES.TITLE);
+      }
+    },
+    render: (ctx) => {
+      renderer.render(worldState, {
+        ctx,
+        accessibility: menuManager.settings,
+        hudRenderer: null,
+      });
+      ctx.save();
+      ctx.fillStyle = 'rgba(14, 4, 8, 0.78)';
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+      ctx.fillStyle = 'rgba(8, 10, 16, 0.9)';
+      ctx.fillRect(CANVAS_WIDTH / 2 - 270, CANVAS_HEIGHT / 2 - 86, 540, 172);
+      ctx.strokeStyle = 'rgba(255, 90, 95, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(CANVAS_WIDTH / 2 - 270, CANVAS_HEIGHT / 2 - 86, 540, 172);
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ff5a5f';
+      ctx.font = '800 26px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText('SCOUT COMPROMISED', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 36);
+
+      ctx.fillStyle = '#d3e1ee';
+      ctx.font = '600 13.5px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(
+        `Chamber 0${failInfo.levelId} · ${failInfo.levelName}`,
+        CANVAS_WIDTH / 2,
+        CANVAS_HEIGHT / 2 - 6
+      );
+
+      ctx.fillStyle = '#9bb6c9';
+      ctx.font = '400 13px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(failInfo.reason, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 18);
+
+      ctx.fillStyle = '#3be8d0';
+      ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(
+        '[R / Enter / Space] Retry Chamber   •   [Esc / P] Return to Title',
+        CANVAS_WIDTH / 2,
+        CANVAS_HEIGHT / 2 + 58
+      );
+      ctx.restore();
+    },
+  });
   stateMachine.register(
     GAME_STATES.WIN,
     makeEndPlaceholder('MYCELIUM CORE RESTORED', 'Campaign finale unlocks after Level 6 completion.')
@@ -392,6 +430,8 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
   }
 
   const saveManager = new SaveManager();
+  const audioEngine = new AudioEngine();
+  const sfx = new SfxController(audioEngine);
   const input = new InputManager();
   const player = new Player();
   const camera = new Camera({ width: CANVAS_WIDTH, height: CANVAS_HEIGHT });
@@ -409,6 +449,7 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     bridges: initialWorld.bridges,
     sentries: initialWorld.sentries,
     exitPortal: initialWorld.exitPortal,
+    stealth: createStealthState(initialLevel),
     beams: [],
     beamsDirty: true,
     introTimer: INTRO_BANNER_DURATION,
@@ -418,6 +459,12 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
   worldState.beams = computeOpticalBeams(worldState);
   worldState.beamsDirty = false;
   renderer.onLevelLoaded(initialLevel, initialWorld.tilemap);
+
+  const announce = (message) => {
+    if (a11yStatus) {
+      a11yStatus.textContent = message;
+    }
+  };
 
   const stateMachine = new StateMachine(GAME_STATES.TITLE, {
     onTransition: (nextState) => {
@@ -435,11 +482,7 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
 
   const menuManager = new MenuManager({
     saveManager,
-    onAnnounce: (message) => {
-      if (a11yStatus) {
-        a11yStatus.textContent = message;
-      }
-    },
+    onAnnounce: announce,
     onScreenChange: (nextScreen) => {
       if (
         nextScreen === MENU_SCREENS.LEVEL_SELECT &&
@@ -458,6 +501,12 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     },
   });
 
+  audioEngine.muted = Boolean(menuManager.settings.muted);
+  audioEngine.setVolumes({
+    master: menuManager.settings.masterVolume,
+    sfx: menuManager.settings.sfxVolume,
+  });
+
   registerApplicationStates(stateMachine, {
     menuManager,
     input,
@@ -465,9 +514,13 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     camera,
     renderer,
     worldState,
+    audioEngine,
+    sfx,
+    announce,
   });
 
   input.setRawKeyListener((event) => {
+    audioEngine.unlock();
     stateMachine.handleKeyDown(event);
   });
 

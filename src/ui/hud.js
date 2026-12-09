@@ -1,8 +1,223 @@
 /**
- * In-game HUD overlay: chamber title, seal pips, detection bar, EMP countdown, key prompts.
- * Tier 4 module — full implementation scheduled for Phase 25.
+ * In-game screen-space HUD overlay: chamber intro banner, stealth detection gauge,
+ * stance indicators, receptor progress, portal status, and keyboard prompts.
+ * Tier 4 module — Phase 14 stealth HUD integration (expanded in Phase 25).
  */
 
-export function renderHud(_ctx, _worldState, _accessibility) {
-  // Phase 25: Render unobtrusive HUD elements on 960x576 canvas.
+import { CANVAS_HEIGHT, CANVAS_WIDTH, STEALTH_CONFIG } from '../config.js';
+import { clamp } from '../core/math.js';
+
+function getStealthVisuals(stealth) {
+  const detection = clamp(stealth?.detection ?? 0, 0, 1);
+  const suspicionAt = stealth?.suspicionThreshold ?? STEALTH_CONFIG.suspicionThreshold;
+  const alertAt = stealth?.alertThreshold ?? STEALTH_CONFIG.alertThreshold;
+
+  if (detection >= alertAt) {
+    return {
+      label: 'ALERT!',
+      color: '#ff5a5f',
+      border: 'rgba(255, 90, 95, 0.78)',
+      glow: 'rgba(255, 90, 95, 0.24)',
+    };
+  }
+  if (detection >= suspicionAt || (stealth?.activeSightings ?? 0) > 0) {
+    return {
+      label: 'SUSPICIOUS',
+      color: '#f5b642',
+      border: 'rgba(245, 182, 66, 0.7)',
+      glow: 'rgba(245, 182, 66, 0.18)',
+    };
+  }
+  if (detection > 0.02) {
+    return {
+      label: 'CAUTIOUS',
+      color: '#e6c86e',
+      border: 'rgba(230, 200, 110, 0.55)',
+      glow: 'rgba(230, 200, 110, 0.12)',
+    };
+  }
+  return {
+    label: 'HIDDEN',
+    color: '#3be8d0',
+    border: 'rgba(59, 232, 208, 0.42)',
+    glow: 'rgba(59, 232, 208, 0.08)',
+  };
+}
+
+function renderStealthMeter(ctx, worldState, accessibility = null) {
+  const player = worldState?.player;
+  const stealth = worldState?.stealth;
+  const detection = clamp(stealth?.detection ?? 0, 0, 1);
+  const pct = Math.round(detection * 100);
+  const visuals = getStealthVisuals(stealth);
+  const suspicionAt = stealth?.suspicionThreshold ?? STEALTH_CONFIG.suspicionThreshold;
+  const alertAt = stealth?.alertThreshold ?? STEALTH_CONFIG.alertThreshold;
+  const highContrast = Boolean(accessibility?.highContrast);
+
+  const boxX = 14;
+  const boxY = 12;
+  const boxW = 214;
+  const boxH = 44;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(6, 10, 17, 0.86)';
+  ctx.fillRect(boxX, boxY, boxW, boxH);
+  ctx.strokeStyle = highContrast ? visuals.color : visuals.border;
+  ctx.lineWidth = highContrast ? 1.8 : 1.1;
+  ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+  // Header status + percentage
+  ctx.textAlign = 'left';
+  ctx.fillStyle = visuals.color;
+  ctx.font = '700 11.5px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(`STEALTH · ${visuals.label}`, boxX + 10, boxY + 17);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = detection > 0.01 ? visuals.color : '#8aa3b8';
+  ctx.font = '700 11.5px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(`${pct}%`, boxX + boxW - 10, boxY + 17);
+
+  // Bar track
+  const barX = boxX + 10;
+  const barY = boxY + 25;
+  const barW = boxW - 20;
+  const barH = 9;
+
+  ctx.fillStyle = 'rgba(18, 27, 40, 0.95)';
+  ctx.fillRect(barX, barY, barW, barH);
+
+  if (detection > 0.005) {
+    ctx.fillStyle = visuals.color;
+    ctx.fillRect(barX, barY, Math.max(2, barW * detection), barH);
+  }
+
+  // Suspicion & alert threshold ticks
+  ctx.fillStyle = 'rgba(220, 232, 245, 0.55)';
+  ctx.fillRect(barX + barW * suspicionAt - 0.5, barY - 1, 1, barH + 2);
+  ctx.fillRect(barX + barW * alertAt - 0.5, barY - 1, 1, barH + 2);
+
+  // Stance badges alongside gauge
+  let badgeX = boxX + boxW + 8;
+  if (player?.isSneaking) {
+    ctx.fillStyle = 'rgba(6, 14, 20, 0.85)';
+    ctx.fillRect(badgeX, boxY, 64, 20);
+    ctx.strokeStyle = 'rgba(59, 232, 208, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(badgeX, boxY, 64, 20);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#3be8d0';
+    ctx.font = '600 10.5px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('SNEAK', badgeX + 32, boxY + 14);
+    badgeX += 70;
+  }
+
+  if (player?.lanternBright) {
+    ctx.fillStyle = 'rgba(20, 14, 8, 0.85)';
+    ctx.fillRect(badgeX, boxY, 94, 20);
+    ctx.strokeStyle = 'rgba(245, 182, 66, 0.65)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(badgeX, boxY, 94, 20);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#f5b642';
+    ctx.font = '600 10.5px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('LANTERN HIGH', badgeX + 47, boxY + 14);
+  }
+
+  // Subtle top warning banner when spotted
+  if ((stealth?.activeSightings ?? 0) > 0) {
+    const pulse = 0.72 + 0.28 * Math.sin(stealth?.pulseTimer ?? 0);
+    ctx.globalAlpha = pulse;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = detection >= alertAt ? '#ff5a5f' : '#f5b642';
+    ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+    const warnText =
+      detection >= alertAt
+        ? '! SENTRY ALERTED — BREAK LINE OF SIGHT !'
+        : '• IN SENTRY VISION — MOVE BEHIND COVER •';
+    ctx.fillText(warnText, CANVAS_WIDTH * 0.5, 28);
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.restore();
+}
+
+export function renderHud(ctx, worldState, accessibility = null) {
+  if (!ctx || !worldState?.player) {
+    return;
+  }
+
+  const { level, tilemap, player, camera, receptors = [], exitPortal = null, introTimer = 0 } = worldState;
+  const tilePos = tilemap ? tilemap.worldToTile(player.x, player.y) : { col: 0, row: 0 };
+  const modeLabel = camera?.isPeeking ? 'PEEKING' : player.animationState.toUpperCase();
+
+  let activeReceptors = 0;
+  for (let i = 0; i < receptors.length; i += 1) {
+    if (receptors[i].active) {
+      activeReceptors += 1;
+    }
+  }
+
+  const portalStatus = exitPortal?.open ? 'PORTAL OPEN' : 'PORTAL SEALED';
+
+  renderStealthMeter(ctx, worldState, accessibility);
+
+  ctx.save();
+
+  // Level introduction banner (shifted slightly below top gauge area if active)
+  if (introTimer > 0 && (worldState.stealth?.activeSightings ?? 0) === 0) {
+    const fade = Math.min(1, introTimer / 0.8);
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = 'rgba(6, 11, 18, 0.88)';
+    ctx.fillRect(CANVAS_WIDTH * 0.5 - 290, 64, 580, 50);
+    ctx.strokeStyle = 'rgba(59, 232, 208, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(CANVAS_WIDTH * 0.5 - 290, 64, 580, 50);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#3be8d0';
+    ctx.font = '700 14px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(
+      `CHAMBER 0${level?.id ?? 1} · ${(level?.name ?? 'The Fungal Entrance').toUpperCase()}`,
+      CANVAS_WIDTH * 0.5,
+      83
+    );
+
+    ctx.fillStyle = '#b9d0e0';
+    ctx.font = '400 12px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(
+      level?.introHint ?? 'Rotate prism stalks (Q/E) to bridge chasms and open the Exit Portal.',
+      CANVAS_WIDTH * 0.5,
+      103
+    );
+    ctx.globalAlpha = 1;
+  }
+
+  // Bottom HUD bar
+  ctx.fillStyle = 'rgba(5, 8, 14, 0.88)';
+  ctx.fillRect(0, CANVAS_HEIGHT - 30, CANVAS_WIDTH, 30);
+  ctx.strokeStyle = 'rgba(59, 232, 208, 0.22)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, CANVAS_HEIGHT - 30);
+  ctx.lineTo(CANVAS_WIDTH, CANVAS_HEIGHT - 30);
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#3be8d0';
+  ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(
+    `0${level?.id ?? 1} · ${level?.name ?? 'The Fungal Entrance'}  |  ${modeLabel}  |  Receptors: ${activeReceptors}/${receptors.length}  |  ${portalStatus}  |  (${tilePos.col}, ${tilePos.row})`,
+    16,
+    CANVAS_HEIGHT - 11
+  );
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#8aa3b8';
+  ctx.font = '500 11.5px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(
+    '[WASD/Arrows] Move · [Shift] Sneak · [Q/E] Rotate · [Tab/C] Peek · [F] Lantern · [Esc/P] Pause',
+    CANVAS_WIDTH - 16,
+    CANVAS_HEIGHT - 11
+  );
+  ctx.restore();
 }

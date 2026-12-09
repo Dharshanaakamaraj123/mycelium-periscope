@@ -12,6 +12,7 @@ import { ParticlePool } from './particles.js';
 import { renderPlayer } from './playerRenderer.js';
 import { renderEmitters, renderPrismPrompts, renderPrisms } from './prismRenderer.js';
 import { renderSentries, renderSentryCones } from './sentryRenderer.js';
+import { renderVfx } from './vfx.js';
 
 export class Renderer {
   constructor(canvas) {
@@ -84,6 +85,7 @@ export class Renderer {
 
     // 2. Screen-space pass (unaffected by camera pan or screen shake)
     this._renderVignette(ctx);
+    renderVfx(ctx, worldState, accessibility);
     if (worldState.camera?.isPeeking) {
       this._renderPeriscopeLensOverlay(ctx);
     }
