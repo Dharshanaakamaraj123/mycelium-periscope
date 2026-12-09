@@ -200,12 +200,28 @@ export function renderSentries(ctx, sentries = [], accessibility = null) {
       ctx.stroke();
     }
 
-    // Subtle status badge above chassis during ALERT, INVESTIGATE/SUSPICIOUS, or DISABLED
+    // Subtle status badge above chassis during ALERT, INVESTIGATE/SUSPICIOUS, or DISABLED (EMP vs OFF)
     if (isDisabled) {
-      ctx.fillStyle = '#6c7c90';
-      ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('OFF', 0, -16);
+      if ((sentry.empDisableTimer ?? 0) > 0) {
+        const spark = 0.65 + 0.35 * Math.sin(sentry.animationTime * 16 + i);
+        ctx.strokeStyle = `rgba(92, 232, 255, ${spark.toFixed(3)})`;
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.arc(0, 0, (sentry.radius ?? 11) + 4, sentry.animationTime * 3, sentry.animationTime * 3 + Math.PI * 1.65);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = '#6fe8ff';
+        ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`EMP ${sentry.empDisableTimer.toFixed(1)}s`, 0, -17);
+      } else {
+        ctx.fillStyle = '#6c7c90';
+        ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('OFF', 0, -16);
+      }
     } else if (isAlerted) {
       const pulse = 0.72 + 0.28 * Math.sin(sentry.animationTime * 11);
       ctx.globalAlpha = pulse;

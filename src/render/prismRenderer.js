@@ -82,6 +82,17 @@ export function renderPrisms(ctx, prisms = [], accessibility = null) {
       ctx.globalAlpha = 1;
     }
 
+    // EMP-locked crackling cyan ring while empLockTimer > 0
+    if (prism.empLockTimer > 0) {
+      ctx.strokeStyle = 'rgba(92, 228, 255, 0.8)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(0, 0, (prism.radius ?? 11) + 3.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     // Pedestal base
     ctx.fillStyle = '#15202e';
     ctx.strokeStyle = highContrast ? '#e8fffb' : isLocked ? '#6f7e91' : '#8b6a32';

@@ -15,6 +15,9 @@ import { Engine } from './core/engine.js';
 import { InputManager } from './core/input.js';
 import { StateMachine } from './core/stateMachine.js';
 import {
+  createEmpPylon,
+} from './entities/empPylon.js';
+import {
   createExitPortal,
   isPlayerAtExitPortal,
   updateExitPortal,
@@ -35,6 +38,7 @@ import { createReceptor, updateReceptors } from './entities/receptor.js';
 import { createSentry, updateSentries } from './entities/sentry.js';
 import { getLevelById } from './levels/index.js';
 import { Renderer } from './render/renderer.js';
+import { createEmpState, updateEmpSystem } from './systems/emp.js';
 import { computeOpticalBeams } from './systems/optics.js';
 import { SaveManager } from './systems/saveManager.js';
 import { createStealthState, updateStealthSystem } from './systems/stealth.js';
@@ -53,6 +57,7 @@ function hydrateChamberWorld(level) {
   const rawReceptors = Array.isArray(level?.receptors) ? level.receptors : [];
   const rawBridges = Array.isArray(level?.bridges) ? level.bridges : [];
   const rawSentries = Array.isArray(level?.sentries) ? level.sentries : [];
+  const rawEmpPylons = Array.isArray(level?.empPylons) ? level.empPylons : [];
   const rawPortal = level?.exitPortal ?? { col: 27, row: 9, requiredReceptors: [] };
 
   return {
@@ -62,6 +67,7 @@ function hydrateChamberWorld(level) {
     receptors: rawReceptors.map((r) => createReceptor(r)),
     bridges: rawBridges.map((b) => createHyphaeBridge(b)),
     sentries: rawSentries.map((s) => createSentry(s)),
+    empPylons: rawEmpPylons.map((ep) => createEmpPylon(ep)),
     exitPortal: createExitPortal(rawPortal),
   };
 }
@@ -155,8 +161,10 @@ function registerApplicationStates(
         worldState.receptors = hydrated.receptors;
         worldState.bridges = hydrated.bridges;
         worldState.sentries = hydrated.sentries;
+        worldState.empPylons = hydrated.empPylons;
         worldState.exitPortal = hydrated.exitPortal;
         worldState.stealth = createStealthState(level);
+        worldState.emp = createEmpState(level);
         worldState.beams = computeOpticalBeams(worldState);
         worldState.beamsDirty = false;
         worldState.introTimer = INTRO_BANNER_DURATION;
@@ -214,6 +222,7 @@ function registerApplicationStates(
       });
       const interaction = handlePrismInteraction(player, prisms, peeking ? null : input, tilemap);
       updatePrisms(prisms, dt);
+      const emp = updateEmpSystem(worldState, dt, peeking ? null : input);
 
       if (interaction?.rotated || worldState.beamsDirty) {
         worldState.beams = computeOpticalBeams(worldState);
@@ -223,6 +232,25 @@ function registerApplicationStates(
       updateHyphaeNetwork(bridges, worldState.receptors, player, dt, tilemap.tileSize);
       maintainPlayerBridgeSafety(player, tilemap, bridges);
       updateSentries(worldState.sentries, dt, { tilemap, target: player });
+
+      if (emp?.justActivated) {
+        sfx.playEmpCue('pulse');
+        if (menuManager.settings.screenShake) {
+          camera.addShake(0.28);
+        }
+      } else if ((emp?.justDischargedPylons ?? 0) > 0) {
+        sfx.playEmpCue('pylon');
+        if (menuManager.settings.screenShake) {
+          camera.addShake(0.22);
+        }
+      } else {
+        for (let i = 0; i < worldState.sentries.length; i += 1) {
+          if (worldState.sentries[i]?.justRecoveredFromEmp) {
+            sfx.playEmpCue('recover');
+            break;
+          }
+        }
+      }
 
       const stealth = updateStealthSystem(worldState, dt);
       sfx.update(dt);
@@ -448,8 +476,10 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     receptors: initialWorld.receptors,
     bridges: initialWorld.bridges,
     sentries: initialWorld.sentries,
+    empPylons: initialWorld.empPylons,
     exitPortal: initialWorld.exitPortal,
     stealth: createStealthState(initialLevel),
+    emp: createEmpState(initialLevel),
     beams: [],
     beamsDirty: true,
     introTimer: INTRO_BANNER_DURATION,
@@ -547,6 +577,7 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     receptors: worldState.receptors,
     bridges: worldState.bridges,
     sentries: worldState.sentries,
+    empPylons: worldState.empPylons,
     exitPortal: worldState.exitPortal,
     beams: worldState.beams,
     camera,

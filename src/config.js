@@ -86,6 +86,20 @@ export const STEALTH_CONFIG = Object.freeze({
   alertPulseRate: 6.5,
 });
 
+export const EMP_CONFIG = Object.freeze({
+  playerCooldownSec: 8.0,
+  playerPulseRadius: 155,
+  playerSentryDisableSec: 4.0,
+  playerPrismLockSec: 0,
+  pulseExpandSpeed: 420,
+  pulseFadeSec: 0.42,
+  defaultCycleSec: 8.0,
+  defaultWarningSec: 1.5,
+  defaultPylonRadius: 180,
+  defaultPrismLockSec: 4.0,
+  defaultPylonSentryDisableSec: 0,
+});
+
 
 export const GAME_STATES = Object.freeze({
   TITLE: 'TITLE',
@@ -122,6 +136,7 @@ export const KEY_BINDINGS = Object.freeze({
   ROTATE_CCW: ['KeyQ', 'Backspace'],
   PEEK: ['Tab', 'KeyC'],
   LANTERN: ['KeyF'],
+  EMP_PULSE: ['KeyX'],
   CONFIRM: ['Enter', 'Space'],
   PAUSE: ['Escape', 'KeyP'],
   RESTART: ['KeyR'],

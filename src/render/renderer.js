@@ -12,7 +12,7 @@ import { ParticlePool } from './particles.js';
 import { renderPlayer } from './playerRenderer.js';
 import { renderEmitters, renderPrismPrompts, renderPrisms } from './prismRenderer.js';
 import { renderSentries, renderSentryCones } from './sentryRenderer.js';
-import { renderVfx } from './vfx.js';
+import { renderEmpWorldVfx, renderVfx } from './vfx.js';
 
 export class Renderer {
   constructor(canvas) {
@@ -79,6 +79,7 @@ export class Renderer {
     this.particles.render(ctx);
     this.environment.renderLighting(ctx, worldState, accessibility);
     renderBeams(ctx, worldState.beams, accessibility, this.environment.time);
+    renderEmpWorldVfx(ctx, worldState, accessibility);
     renderPrismPrompts(ctx, worldState.prisms);
 
     ctx.restore();

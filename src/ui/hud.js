@@ -141,6 +141,57 @@ function renderStealthMeter(ctx, worldState, accessibility = null) {
   ctx.restore();
 }
 
+function renderEmpHud(ctx, worldState, accessibility = null) {
+  const emp = worldState?.emp;
+  if (!emp || emp.enabled === false) {
+    return;
+  }
+
+  const highContrast = Boolean(accessibility?.highContrast);
+  const remaining = Math.max(0, emp.cooldownRemaining ?? 0);
+  const duration = Math.max(0.1, emp.cooldownDuration ?? 8);
+  const ready = remaining <= 0.01;
+  const chargeRatio = ready ? 1 : clamp(1 - remaining / duration, 0, 1);
+
+  const boxW = 176;
+  const boxH = 44;
+  const boxX = CANVAS_WIDTH - boxW - 14;
+  const boxY = 12;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(6, 10, 17, 0.86)';
+  ctx.fillRect(boxX, boxY, boxW, boxH);
+  ctx.strokeStyle = highContrast
+    ? '#8ef3ff'
+    : ready
+      ? 'rgba(82, 220, 255, 0.62)'
+      : 'rgba(82, 152, 210, 0.36)';
+  ctx.lineWidth = highContrast ? 1.8 : 1.1;
+  ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = ready ? '#63e8ff' : '#7ba6c7';
+  ctx.font = '700 11.5px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText('EMP [X]', boxX + 10, boxY + 17);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = ready ? '#8ef5ff' : '#a9c0d4';
+  ctx.font = '700 11.5px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(ready ? 'READY' : `${remaining.toFixed(1)}s`, boxX + boxW - 10, boxY + 17);
+
+  const barX = boxX + 10;
+  const barY = boxY + 25;
+  const barW = boxW - 20;
+  const barH = 9;
+
+  ctx.fillStyle = 'rgba(18, 27, 40, 0.95)';
+  ctx.fillRect(barX, barY, barW, barH);
+
+  ctx.fillStyle = ready ? '#5ce1ff' : '#3a84b8';
+  ctx.fillRect(barX, barY, Math.max(2, barW * chargeRatio), barH);
+  ctx.restore();
+}
+
 export function renderHud(ctx, worldState, accessibility = null) {
   if (!ctx || !worldState?.player) {
     return;
@@ -160,6 +211,7 @@ export function renderHud(ctx, worldState, accessibility = null) {
   const portalStatus = exitPortal?.open ? 'PORTAL OPEN' : 'PORTAL SEALED';
 
   renderStealthMeter(ctx, worldState, accessibility);
+  renderEmpHud(ctx, worldState, accessibility);
 
   ctx.save();
 
@@ -213,9 +265,9 @@ export function renderHud(ctx, worldState, accessibility = null) {
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#8aa3b8';
-  ctx.font = '500 11.5px "Segoe UI", system-ui, sans-serif';
+  ctx.font = '500 11px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(
-    '[WASD/Arrows] Move · [Shift] Sneak · [Q/E] Rotate · [Tab/C] Peek · [F] Lantern · [Esc/P] Pause',
+    '[WASD/Arrows] Move · [Shift] Sneak · [Q/E] Rotate · [X] EMP · [Tab/C] Peek · [F] Lantern · [Esc] Pause',
     CANVAS_WIDTH - 16,
     CANVAS_HEIGHT - 11
   );

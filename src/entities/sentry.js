@@ -168,6 +168,10 @@ export function createSentry({
     targetAngle: startAngle,
 
     state: disabled ? SENTRY_STATES.DISABLED : SENTRY_STATES.PATROL,
+    permanentlyDisabled: Boolean(disabled),
+    empDisableTimer: 0,
+    preEmpState: null,
+    justRecoveredFromEmp: false,
     waypointIdx: normalizedWaypoints.length > 1 ? 1 : 0,
     patrolDir: 1,
     waitTimer: 0,
@@ -308,7 +312,65 @@ export function enableSentry(sentry) {
   if (!sentry || sentry.state !== SENTRY_STATES.DISABLED) {
     return;
   }
-  sentry.state = sentry.returnTarget ? SENTRY_STATES.RETURN : SENTRY_STATES.PATROL;
+  sentry.permanentlyDisabled = false;
+  sentry.empDisableTimer = 0;
+  const restored = sentry.preEmpState;
+  sentry.preEmpState = null;
+  if (restored === SENTRY_STATES.INVESTIGATE && sentry.investigateTarget) {
+    sentry.state = SENTRY_STATES.INVESTIGATE;
+  } else if (restored === SENTRY_STATES.RETURN || sentry.returnTarget) {
+    sentry.state = SENTRY_STATES.RETURN;
+  } else {
+    sentry.state = SENTRY_STATES.PATROL;
+  }
+}
+
+export function applySentryEmp(sentry, durationSec) {
+  if (
+    !sentry ||
+    sentry.permanentlyDisabled ||
+    typeof durationSec !== 'number' ||
+    !Number.isFinite(durationSec) ||
+    durationSec <= 0
+  ) {
+    return false;
+  }
+
+  if (sentry.state !== SENTRY_STATES.DISABLED) {
+    sentry.preEmpState = sentry.state;
+  }
+  disableSentry(sentry);
+  sentry.empDisableTimer = Math.max(sentry.empDisableTimer || 0, durationSec);
+  sentry.justRecoveredFromEmp = false;
+  return true;
+}
+
+export function recoverSentryFromEmp(sentry) {
+  if (!sentry || sentry.permanentlyDisabled || sentry.state !== SENTRY_STATES.DISABLED) {
+    return false;
+  }
+
+  let nextState = sentry.preEmpState;
+  if (nextState === SENTRY_STATES.INVESTIGATE && !sentry.investigateTarget) {
+    nextState = sentry.returnTarget ? SENTRY_STATES.RETURN : SENTRY_STATES.PATROL;
+  }
+  if (
+    nextState !== SENTRY_STATES.PATROL &&
+    nextState !== SENTRY_STATES.INVESTIGATE &&
+    nextState !== SENTRY_STATES.RETURN
+  ) {
+    nextState = sentry.returnTarget ? SENTRY_STATES.RETURN : SENTRY_STATES.PATROL;
+  }
+
+  sentry.state = nextState;
+  sentry.preEmpState = null;
+  sentry.empDisableTimer = 0;
+  sentry.detection = 0;
+  sentry.alertLevel = SENTRY_ALERT_LEVELS.CALM;
+  sentry.canSeeTarget = false;
+  sentry.stallTimer = 0;
+  sentry.justRecoveredFromEmp = true;
+  return true;
 }
 
 function getNextWaypointInfo(sentry) {
@@ -409,16 +471,33 @@ export function updateSentry(sentry, dt, { tilemap = null, target = null } = {})
   }
 
   sentry.animationTime += dt;
+  sentry.justRecoveredFromEmp = false;
 
   if (sentry.state === SENTRY_STATES.DISABLED) {
-    sentry.vx = 0;
-    sentry.vy = 0;
-    sentry.detection = 0;
-    sentry.alertLevel = SENTRY_ALERT_LEVELS.CALM;
-    sentry.lastKnownTarget = null;
-    sentry.canSeeTarget = false;
-    sentry.visionPolyLength = 0;
-    return;
+    if (!sentry.permanentlyDisabled && sentry.empDisableTimer > 0) {
+      sentry.empDisableTimer = Math.max(0, sentry.empDisableTimer - dt);
+      if (sentry.empDisableTimer === 0 && recoverSentryFromEmp(sentry)) {
+        // Recovered back to preEmpState; continue updating this step cleanly.
+      } else {
+        sentry.vx = 0;
+        sentry.vy = 0;
+        sentry.detection = 0;
+        sentry.alertLevel = SENTRY_ALERT_LEVELS.CALM;
+        sentry.lastKnownTarget = null;
+        sentry.canSeeTarget = false;
+        sentry.visionPolyLength = 0;
+        return;
+      }
+    } else {
+      sentry.vx = 0;
+      sentry.vy = 0;
+      sentry.detection = 0;
+      sentry.alertLevel = SENTRY_ALERT_LEVELS.CALM;
+      sentry.lastKnownTarget = null;
+      sentry.canSeeTarget = false;
+      sentry.visionPolyLength = 0;
+      return;
+    }
   }
 
   if (sentry.state === SENTRY_STATES.PATROL) {
