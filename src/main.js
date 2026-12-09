@@ -155,6 +155,13 @@ function registerApplicationStates(
       if (prevState !== GAME_STATES.PAUSED) {
         const requestedId = payload?.levelId ?? 1;
         const level = getLevelById(requestedId) ?? getLevelById(1);
+        const keepCheckpoint =
+          prevState === GAME_STATES.FAIL &&
+          worldState.activeCheckpoint?.levelId === level.id;
+        if (!keepCheckpoint) {
+          worldState.activeCheckpoint = null;
+        }
+
         const hydrated = hydrateChamberWorld(level);
 
         worldState.level = level;
@@ -169,11 +176,33 @@ function registerApplicationStates(
         worldState.exitPortal = hydrated.exitPortal;
         worldState.stealth = createStealthState(level);
         worldState.emp = createEmpState(level);
-        worldState.beams = computeOpticalBeams(worldState);
         worldState.beamsDirty = false;
         worldState.introTimer = INTRO_BANNER_DURATION;
 
-        player.spawnFromLevel(level);
+        if (keepCheckpoint) {
+          const cp = worldState.activeCheckpoint;
+          player.spawn({ col: cp.col, row: cp.row, facing: 0 });
+          player.activeCheckpointId = cp.id;
+          if (Array.isArray(cp.latchedReceptors)) {
+            for (let i = 0; i < cp.latchedReceptors.length; i += 1) {
+              const recId = cp.latchedReceptors[i];
+              for (let j = 0; j < hydrated.receptors.length; j += 1) {
+                const rec = hydrated.receptors[j];
+                if (rec.id === recId && rec.latched) {
+                  rec.latchedLocked = true;
+                  rec.charge = 1;
+                  rec.active = true;
+                }
+              }
+            }
+          }
+          updateHyphaeNetwork(hydrated.bridges, hydrated.receptors, player, 1.0, hydrated.tilemap.tileSize);
+          updateExitPortal(hydrated.exitPortal, hydrated.receptors, 1.0);
+        } else {
+          player.spawnFromLevel(level);
+        }
+
+        worldState.beams = computeOpticalBeams(worldState);
         const settled = hydrated.tilemap.resolveCircleCollisions(
           player.x,
           player.y,
@@ -287,6 +316,37 @@ function registerApplicationStates(
       }
 
       updateExitPortal(worldState.exitPortal, worldState.receptors, dt);
+
+      // Update active run checkpoint state cleanly without persistent save progression
+      const checkpoints = worldState.level?.checkpoints;
+      if (Array.isArray(checkpoints) && checkpoints.length > 0 && tilemap) {
+        for (let i = 0; i < checkpoints.length; i += 1) {
+          const cp = checkpoints[i];
+          if (!cp || worldState.activeCheckpoint?.id === cp.id && worldState.activeCheckpoint?.levelId === worldState.level?.id) {
+            continue;
+          }
+          const cx = (cp.col + 0.5) * tilemap.tileSize;
+          const cy = (cp.row + 0.5) * tilemap.tileSize;
+          if (Math.hypot(player.x - cx, player.y - cy) <= tilemap.tileSize * 0.72) {
+            const latchedIds = [];
+            for (let j = 0; j < worldState.receptors.length; j += 1) {
+              const rec = worldState.receptors[j];
+              if (rec?.latched && rec.active) {
+                latchedIds.push(rec.id);
+              }
+            }
+            worldState.activeCheckpoint = {
+              levelId: worldState.level?.id ?? 1,
+              id: cp.id,
+              col: cp.col,
+              row: cp.row,
+              latchedReceptors: latchedIds,
+            };
+            player.activeCheckpointId = cp.id;
+            announce(`Checkpoint ${cp.id} activated.`);
+          }
+        }
+      }
 
       camera.update(dt, {
         target: player,
@@ -495,6 +555,7 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     exitPortal: initialWorld.exitPortal,
     stealth: createStealthState(initialLevel),
     emp: createEmpState(initialLevel),
+    activeCheckpoint: null,
     beams: [],
     beamsDirty: true,
     introTimer: INTRO_BANNER_DURATION,

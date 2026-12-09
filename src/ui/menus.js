@@ -213,7 +213,8 @@ export class MenuManager {
   }
 
   isLevelUnlocked(levelId) {
-    return levelId <= this.unlockedLevelCap;
+    const level = getLevelById(levelId);
+    return level?.status === 'playable' || levelId <= this.unlockedLevelCap;
   }
 
   getActiveOptionsCount() {
