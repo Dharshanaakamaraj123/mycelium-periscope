@@ -21,10 +21,11 @@ export function renderPlayer(ctx, player, accessibility = null) {
   const bobOffset = isIdle ? idleBreath * 0.6 : Math.abs(stridePhase) * (isSneaking ? 1.1 : 1.8);
   const crouchScale = isSneaking ? 0.9 : 1.0;
 
-  // 1. Biolume Lantern aura (world-aligned around scout)
-  const baseAura = player.lanternBright
+  // 1. Biolume Lantern aura (world-aligned around scout; spore visibility dims temporarily)
+  const visScale = Math.max(0.35, Math.min(1, player.sporeVisibilityFactor ?? 1));
+  const baseAura = (player.lanternBright
     ? PLAYER_CONFIG.lanternRadiusBright
-    : PLAYER_CONFIG.lanternRadiusDim;
+    : PLAYER_CONFIG.lanternRadiusDim) * visScale;
   const auraRadius = baseAura + idleBreath * (player.lanternBright ? 3.5 : 1.5);
 
   ctx.save();

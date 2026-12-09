@@ -94,6 +94,36 @@ export class SfxController {
     return false;
   }
 
+  playSporeCue(kind) {
+    if (!this.audioEngine || this.cueCooldown > 0) {
+      return false;
+    }
+
+    if (kind === 'warn') {
+      this.cueCooldown = 0.3;
+      return this.audioEngine.playTone({
+        freq: 170,
+        endFreq: 250,
+        duration: 0.22,
+        type: 'triangle',
+        gain: 0.13,
+      });
+    }
+
+    if (kind === 'erupt') {
+      this.cueCooldown = 0.4;
+      return this.audioEngine.playTone({
+        freq: 340,
+        endFreq: 120,
+        duration: 0.3,
+        type: 'sawtooth',
+        gain: 0.15,
+      });
+    }
+
+    return false;
+  }
+
   processEvents(_events = []) {
     // Phase 23: Trigger synthesized cues for general frameEvents.
   }

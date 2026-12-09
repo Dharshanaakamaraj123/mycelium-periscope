@@ -100,10 +100,11 @@ export class EnvironmentRenderer {
     const baseDark = level?.palette?.ambientDarkness ?? 0.68;
     const darkness = highContrast ? baseDark * 0.42 : baseDark * 0.72;
 
-    const innerRadius = player.lanternBright
+    const visScale = Math.max(0.35, Math.min(1, player.sporeVisibilityFactor ?? 1));
+    const innerRadius = (player.lanternBright
       ? PLAYER_CONFIG.lanternRadiusBright * 0.85
-      : PLAYER_CONFIG.lanternRadiusDim * 0.75;
-    const outerRadius = player.lanternBright ? 270 : 165;
+      : PLAYER_CONFIG.lanternRadiusDim * 0.75) * visScale;
+    const outerRadius = (player.lanternBright ? 270 : 165) * visScale;
     const maxR = Math.max(tilemap.width, tilemap.height, outerRadius + 40);
 
     ctx.save();

@@ -6,6 +6,180 @@
 
 import { CANVAS_HEIGHT, CANVAS_WIDTH } from '../config.js';
 import { clamp } from '../core/math.js';
+import { SPORE_TRAP_STATES } from '../entities/sporeTrap.js';
+
+export function renderSporeTraps(ctx, worldState, accessibility = null) {
+  if (!ctx || !worldState) {
+    return;
+  }
+  const traps = Array.isArray(worldState.sporeTraps) ? worldState.sporeTraps : [];
+  if (traps.length === 0) {
+    return;
+  }
+  const highContrast = Boolean(accessibility?.highContrast);
+
+  for (let i = 0; i < traps.length; i += 1) {
+    const trap = traps[i];
+    if (!trap) {
+      continue;
+    }
+
+    const state = trap.state;
+    const isDisabled = state === SPORE_TRAP_STATES.DISABLED;
+    const isWarning = state === SPORE_TRAP_STATES.WARNING;
+    const isActive = state === SPORE_TRAP_STATES.ACTIVE;
+    const isCooldown = state === SPORE_TRAP_STATES.COOLDOWN;
+
+    ctx.save();
+    ctx.translate(trap.x, trap.y);
+
+    // 1. Subtle dormant/warning trigger perimeter hint
+    if (state === SPORE_TRAP_STATES.DORMANT && !trap.isPurified) {
+      ctx.strokeStyle = highContrast
+        ? 'rgba(245, 200, 90, 0.35)'
+        : 'rgba(186, 168, 72, 0.14)';
+      ctx.lineWidth = highContrast ? 1.4 : 1;
+      ctx.setLineDash([3, 5]);
+      ctx.beginPath();
+      ctx.arc(0, 0, trap.triggerRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // 2. Warning telegraph swell
+    if (isWarning) {
+      const p = clamp(trap.warningProgress ?? 0, 0, 1);
+      const pulse = 0.65 + 0.35 * Math.sin(trap.animationTime * 18);
+      ctx.fillStyle = `rgba(255, 148, 48, ${(0.1 + 0.16 * p).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, trap.effectRadius * (0.35 + 0.65 * p), 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(255, 164, 58, ${(0.45 + 0.45 * pulse).toFixed(3)})`;
+      ctx.lineWidth = highContrast ? 2.2 : 1.5;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, trap.effectRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // 3. Active swirling toxic spore cloud
+    if (isActive) {
+      const fade = clamp(1 - Math.max(0, (trap.activeProgress ?? 0) - 0.72) / 0.28, 0, 1);
+      const r = trap.effectRadius * (0.88 + 0.12 * Math.sin(trap.animationTime * 3.4 + i));
+
+      const cloudGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, r);
+      cloudGrad.addColorStop(0, `rgba(182, 218, 62, ${(0.36 * fade).toFixed(3)})`);
+      cloudGrad.addColorStop(0.58, `rgba(146, 178, 48, ${(0.24 * fade).toFixed(3)})`);
+      cloudGrad.addColorStop(1, 'rgba(92, 112, 34, 0)');
+      ctx.fillStyle = cloudGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Swirling toxic lobe wisps
+      for (let lobe = 0; lobe < 3; lobe += 1) {
+        const ang = trap.animationTime * 1.4 + (lobe * Math.PI * 2) / 3;
+        const lx = Math.cos(ang) * (r * 0.36);
+        const ly = Math.sin(ang) * (r * 0.36);
+        ctx.fillStyle = `rgba(216, 206, 78, ${(0.12 * fade).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(lx, ly, r * 0.44, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (highContrast) {
+        ctx.strokeStyle = `rgba(196, 232, 84, ${(0.65 * fade).toFixed(3)})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, trap.effectRadius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    // 4. Fungal pod base cluster
+    const swell = isWarning
+      ? 1 + 0.28 * Math.sin(trap.animationTime * 14) * (trap.warningProgress ?? 0.5)
+      : isActive
+        ? 1.12
+        : isCooldown
+          ? 0.82
+          : 1 + 0.04 * Math.sin(trap.animationTime * 2.2 + i);
+
+    ctx.save();
+    ctx.scale(swell, swell);
+
+    ctx.fillStyle = isDisabled ? '#1c242e' : isCooldown ? '#1d2219' : '#242919';
+    ctx.strokeStyle = highContrast
+      ? '#d8eb76'
+      : isDisabled
+        ? '#4c5968'
+        : isWarning
+          ? '#ff9d3b'
+          : isActive
+            ? '#b7d94a'
+            : trap.isPurified
+              ? '#4de8d4'
+              : '#7d8a3f';
+    ctx.lineWidth = highContrast ? 2 : 1.3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 10.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Triple spore pustule caps
+    const capColor = isDisabled
+      ? '#445160'
+      : isWarning
+        ? '#ffae42'
+        : isActive
+          ? '#d6f25c'
+          : isCooldown
+            ? '#596342'
+            : trap.isPurified
+              ? '#72f5e6'
+              : '#b7c756';
+    ctx.fillStyle = capColor;
+    const capOffsets = [
+      { x: -3.5, y: -2.2, r: 2.8 },
+      { x: 3.6, y: -1.8, r: 2.5 },
+      { x: 0.2, y: 3.4, r: 3.0 },
+    ];
+    for (let c = 0; c < capOffsets.length; c += 1) {
+      const cap = capOffsets[c];
+      ctx.beginPath();
+      ctx.arc(cap.x, cap.y, cap.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 5. Cooldown recharge arc or EMP-disabled indicator
+    if (isCooldown) {
+      const prog = clamp(trap.cooldownProgress ?? 0, 0, 1);
+      ctx.strokeStyle = 'rgba(182, 198, 86, 0.55)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * prog);
+      ctx.stroke();
+    } else if (isDisabled && (trap.empDisableTimer ?? 0) > 0) {
+      ctx.strokeStyle = 'rgba(92, 232, 255, 0.78)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 14.5, trap.animationTime * 2.4, trap.animationTime * 2.4 + Math.PI * 1.65);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = '#6fe8ff';
+      ctx.font = '700 9.5px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`EMP ${trap.empDisableTimer.toFixed(1)}s`, 0, -16);
+    }
+
+    ctx.restore();
+  }
+}
 
 export function renderEmpWorldVfx(ctx, worldState, accessibility = null) {
   if (!ctx || !worldState) {
@@ -148,6 +322,26 @@ export function renderVfx(ctx, worldState, accessibility = null) {
       ctx.restore();
       break;
     }
+  }
+
+  // Toxic spore cloud haze around viewport edges when player is exposed
+  const sporeExposure = clamp(worldState.player?.sporeExposure ?? 0, 0, 1);
+  if (sporeExposure > 0.03) {
+    const sporeAlpha = clamp(sporeExposure * 0.36, 0, 0.36);
+    ctx.save();
+    const sporeGrad = ctx.createRadialGradient(
+      CANVAS_WIDTH * 0.5,
+      CANVAS_HEIGHT * 0.5,
+      CANVAS_HEIGHT * 0.24,
+      CANVAS_WIDTH * 0.5,
+      CANVAS_HEIGHT * 0.5,
+      CANVAS_WIDTH * 0.58
+    );
+    sporeGrad.addColorStop(0, 'rgba(90, 118, 30, 0)');
+    sporeGrad.addColorStop(1, `rgba(142, 168, 44, ${sporeAlpha.toFixed(3)})`);
+    ctx.fillStyle = sporeGrad;
+    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    ctx.restore();
   }
 
   const stealth = worldState.stealth;

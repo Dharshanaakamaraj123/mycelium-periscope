@@ -121,6 +121,24 @@ function renderStealthMeter(ctx, worldState, accessibility = null) {
     ctx.fillStyle = '#f5b642';
     ctx.font = '600 10.5px "Segoe UI", system-ui, sans-serif';
     ctx.fillText('LANTERN HIGH', badgeX + 47, boxY + 14);
+    badgeX += 100;
+  }
+
+  const sporeExposure = clamp(player?.sporeExposure ?? 0, 0, 1);
+  if ((player?.sporeEffectTimer ?? 0) > 0 || sporeExposure > 0.03) {
+    ctx.fillStyle = 'rgba(22, 26, 10, 0.88)';
+    ctx.fillRect(badgeX, boxY, 104, 20);
+    ctx.strokeStyle = 'rgba(182, 214, 72, 0.72)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(badgeX, boxY, 104, 20);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#c8e65c';
+    ctx.font = '600 10.5px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(
+      (player?.sporeEffectTimer ?? 0) > 0 ? 'SPORES · SLOW' : `HAZE ${Math.round(sporeExposure * 100)}%`,
+      badgeX + 52,
+      boxY + 14
+    );
   }
 
   // Subtle top warning banner when spotted

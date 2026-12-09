@@ -34,6 +34,9 @@ export class Player {
     this.lanternBright = false;
     this.isPeeking = false;
     this.sporeExposure = 0;
+    this.sporeEffectTimer = 0;
+    this.sporeSpeedMultiplier = 1;
+    this.sporeVisibilityFactor = 1;
 
     this.walkCycle = 0;
     this.animationTime = 0;
@@ -57,6 +60,9 @@ export class Player {
     this.lanternBright = false;
     this.isPeeking = false;
     this.sporeExposure = 0;
+    this.sporeEffectTimer = 0;
+    this.sporeSpeedMultiplier = 1;
+    this.sporeVisibilityFactor = 1;
     this.walkCycle = 0;
     this.animationTime = 0;
     this.animationState = PLAYER_ANIMATION_STATES.IDLE;
@@ -123,7 +129,12 @@ export class Player {
     const hasMoveInput = rawLen > 0.001;
     this.isSneaking = sneaking;
 
-    const targetSpeed = sneaking ? this.speedSneak : this.speedNormal;
+    const baseSpeed = sneaking ? this.speedSneak : this.speedNormal;
+    const speedPenalty =
+      typeof this.sporeSpeedMultiplier === 'number' && Number.isFinite(this.sporeSpeedMultiplier)
+        ? Math.max(0.25, Math.min(1, this.sporeSpeedMultiplier))
+        : 1;
+    const targetSpeed = baseSpeed * speedPenalty;
     const targetVx = hasMoveInput ? moveX * targetSpeed : 0;
     const targetVy = hasMoveInput ? moveY * targetSpeed : 0;
 

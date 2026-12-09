@@ -70,11 +70,18 @@ export function resetStealthState(stealth, level = null) {
 
 export function getEffectiveVisionRange(sentry, player, cfg = STEALTH_CONFIG) {
   let range = sentry.viewRange;
+  const vis = clamp(player?.sporeVisibilityFactor ?? 1, 0.3, 1);
+
   if (player?.isSneaking) {
     range *= cfg.sneakRangeMultiplier;
   }
   if (player?.lanternBright) {
-    range *= cfg.lanternBrightRangeMultiplier;
+    // Spore haze partially dampens bright lantern beam reach without altering player.lanternBright.
+    const lanternBoost = 1 + (cfg.lanternBrightRangeMultiplier - 1) * vis;
+    range *= lanternBoost;
+  }
+  if (vis < 1) {
+    range *= 0.86 + 0.14 * vis;
   }
   return Math.max(0, range);
 }

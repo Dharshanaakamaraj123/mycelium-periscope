@@ -36,6 +36,7 @@ import {
 } from './entities/prism.js';
 import { createReceptor, updateReceptors } from './entities/receptor.js';
 import { createSentry, updateSentries } from './entities/sentry.js';
+import { createSporeTrap, updateSporeTraps } from './entities/sporeTrap.js';
 import { getLevelById } from './levels/index.js';
 import { Renderer } from './render/renderer.js';
 import { createEmpState, updateEmpSystem } from './systems/emp.js';
@@ -58,6 +59,7 @@ function hydrateChamberWorld(level) {
   const rawBridges = Array.isArray(level?.bridges) ? level.bridges : [];
   const rawSentries = Array.isArray(level?.sentries) ? level.sentries : [];
   const rawEmpPylons = Array.isArray(level?.empPylons) ? level.empPylons : [];
+  const rawSporeTraps = Array.isArray(level?.sporeTraps) ? level.sporeTraps : [];
   const rawPortal = level?.exitPortal ?? { col: 27, row: 9, requiredReceptors: [] };
 
   return {
@@ -68,6 +70,7 @@ function hydrateChamberWorld(level) {
     bridges: rawBridges.map((b) => createHyphaeBridge(b)),
     sentries: rawSentries.map((s) => createSentry(s)),
     empPylons: rawEmpPylons.map((ep) => createEmpPylon(ep)),
+    sporeTraps: rawSporeTraps.map((st) => createSporeTrap(st)),
     exitPortal: createExitPortal(rawPortal),
   };
 }
@@ -162,6 +165,7 @@ function registerApplicationStates(
         worldState.bridges = hydrated.bridges;
         worldState.sentries = hydrated.sentries;
         worldState.empPylons = hydrated.empPylons;
+        worldState.sporeTraps = hydrated.sporeTraps;
         worldState.exitPortal = hydrated.exitPortal;
         worldState.stealth = createStealthState(level);
         worldState.emp = createEmpState(level);
@@ -231,6 +235,7 @@ function registerApplicationStates(
       updateReceptors(worldState.receptors, worldState.beams, dt);
       updateHyphaeNetwork(bridges, worldState.receptors, player, dt, tilemap.tileSize);
       maintainPlayerBridgeSafety(player, tilemap, bridges);
+      const sporeResult = updateSporeTraps(worldState, dt, renderer.particles);
       updateSentries(worldState.sentries, dt, { tilemap, target: player });
 
       if (emp?.justActivated) {
@@ -250,6 +255,15 @@ function registerApplicationStates(
             break;
           }
         }
+      }
+
+      if (sporeResult.eruptedCount > 0) {
+        sfx.playSporeCue('erupt');
+        if (menuManager.settings.screenShake) {
+          camera.addShake(0.18);
+        }
+      } else if (sporeResult.triggeredCount > 0) {
+        sfx.playSporeCue('warn');
       }
 
       const stealth = updateStealthSystem(worldState, dt);
@@ -477,6 +491,7 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     bridges: initialWorld.bridges,
     sentries: initialWorld.sentries,
     empPylons: initialWorld.empPylons,
+    sporeTraps: initialWorld.sporeTraps,
     exitPortal: initialWorld.exitPortal,
     stealth: createStealthState(initialLevel),
     emp: createEmpState(initialLevel),
@@ -578,6 +593,7 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     bridges: worldState.bridges,
     sentries: worldState.sentries,
     empPylons: worldState.empPylons,
+    sporeTraps: worldState.sporeTraps,
     exitPortal: worldState.exitPortal,
     beams: worldState.beams,
     camera,

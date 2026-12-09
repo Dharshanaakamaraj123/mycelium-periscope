@@ -100,6 +100,23 @@ export const EMP_CONFIG = Object.freeze({
   defaultPylonSentryDisableSec: 0,
 });
 
+export const SPORE_TRAP_CONFIG = Object.freeze({
+  defaultTriggerRadius: 56,
+  defaultInnerRadius: 22,
+  defaultEffectRadius: 68,
+  defaultWarningSec: 0.9,
+  defaultActiveSec: 3.0,
+  defaultCooldownSec: 3.5,
+  defaultEmpDisableSec: 4.5,
+  defaultSentryAlertRadius: 170,
+  defaultSpeedPenaltyMultiplier: 0.62,
+  defaultLanternVisibilityScale: 0.65,
+  effectLingerSec: 0.45,
+  exposureFillRate: 0.65,
+  exposureDecayRate: 0.55,
+  sneakSpeedThreshold: 76,
+});
+
 
 export const GAME_STATES = Object.freeze({
   TITLE: 'TITLE',

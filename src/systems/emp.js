@@ -8,6 +8,7 @@ import { EMP_CONFIG, TILE_TYPES } from '../config.js';
 import { clamp } from '../core/math.js';
 import { EMP_PYLON_MODES } from '../entities/empPylon.js';
 import { applySentryEmp, hasLineOfSight, SENTRY_STATES } from '../entities/sentry.js';
+import { applySporeTrapEmp } from '../entities/sporeTrap.js';
 
 const MAX_ACTIVE_PULSES = 12;
 
@@ -59,8 +60,9 @@ export function createEmpState(level = null) {
     pulses,
     justActivated: false,
     justDischargedPylons: 0,
-    lastPulseSentriesDisabled: 0,
+  lastPulseSentriesDisabled: 0,
     lastPulsePrismsLocked: 0,
+    lastPulseTrapsDisabled: 0,
   };
 }
 
@@ -79,6 +81,7 @@ export function resetEmpState(emp, level = null) {
   emp.justDischargedPylons = 0;
   emp.lastPulseSentriesDisabled = 0;
   emp.lastPulsePrismsLocked = 0;
+  emp.lastPulseTrapsDisabled = 0;
   for (let i = 0; i < emp.pulses.length; i += 1) {
     emp.pulses[i].active = false;
     emp.pulses[i].alpha = 0;
@@ -132,13 +135,19 @@ export function triggerEmpPulse(
     y,
     maxRadius = EMP_CONFIG.playerPulseRadius,
     sentryDisableSec = EMP_CONFIG.playerSentryDisableSec,
+    sporeDisableSec = null,
     prismLockSec = 0,
     disruptsUnlatchedBeams = false,
     respectsShielding = false,
     source = 'player',
   } = {}
 ) {
-  const result = { sentriesDisabled: 0, prismsLocked: 0, receptorsDisrupted: 0 };
+  const result = {
+    sentriesDisabled: 0,
+    trapsDisabled: 0,
+    prismsLocked: 0,
+    receptorsDisrupted: 0,
+  };
   if (!worldState || !Number.isFinite(x) || !Number.isFinite(y) || maxRadius <= 0) {
     return result;
   }
@@ -149,6 +158,7 @@ export function triggerEmpPulse(
 
   const tilemap = worldState.tilemap ?? null;
   const sentries = Array.isArray(worldState.sentries) ? worldState.sentries : [];
+  const sporeTraps = Array.isArray(worldState.sporeTraps) ? worldState.sporeTraps : [];
   const prisms = Array.isArray(worldState.prisms) ? worldState.prisms : [];
   const receptors = Array.isArray(worldState.receptors) ? worldState.receptors : [];
 
@@ -213,8 +223,32 @@ export function triggerEmpPulse(
     }
   }
 
+  if (sentryDisableSec > 0 || (sporeDisableSec !== null && sporeDisableSec > 0)) {
+    const trapDurationOverride =
+      typeof sporeDisableSec === 'number' && Number.isFinite(sporeDisableSec) && sporeDisableSec > 0
+        ? sporeDisableSec
+        : null;
+    for (let i = 0; i < sporeTraps.length; i += 1) {
+      const trap = sporeTraps[i];
+      if (!trap || trap.permanentlyDisabled || trap.empImmune) {
+        continue;
+      }
+      const dist = Math.hypot(trap.x - x, trap.y - y);
+      if (dist > maxRadius) {
+        continue;
+      }
+      if (respectsShielding && isEmpShielded(x, y, trap.x, trap.y, tilemap)) {
+        continue;
+      }
+      if (applySporeTrapEmp(trap, trapDurationOverride ?? trap.empDisableSec)) {
+        result.trapsDisabled += 1;
+      }
+    }
+  }
+
   worldState.emp.lastPulseSentriesDisabled = result.sentriesDisabled;
   worldState.emp.lastPulsePrismsLocked = result.prismsLocked;
+  worldState.emp.lastPulseTrapsDisabled = result.trapsDisabled;
   return result;
 }
 
