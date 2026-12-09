@@ -11,6 +11,7 @@ import { renderExitPortal, renderHyphaeNetwork } from './hyphaeRenderer.js';
 import { ParticlePool } from './particles.js';
 import { renderPlayer } from './playerRenderer.js';
 import { renderEmitters, renderPrismPrompts, renderPrisms } from './prismRenderer.js';
+import { renderSentries, renderSentryCones } from './sentryRenderer.js';
 
 export class Renderer {
   constructor(canvas) {
@@ -68,9 +69,11 @@ export class Renderer {
       this.environment.time
     );
     renderExitPortal(ctx, worldState.exitPortal, accessibility);
+    renderSentryCones(ctx, worldState.sentries, accessibility);
     renderReceptors(ctx, worldState.receptors, accessibility, this.environment.time);
     renderEmitters(ctx, worldState.emitters, accessibility);
     renderPrisms(ctx, worldState.prisms, accessibility);
+    renderSentries(ctx, worldState.sentries, accessibility);
     renderPlayer(ctx, worldState.player, accessibility);
     this.particles.render(ctx);
     this.environment.renderLighting(ctx, worldState, accessibility);

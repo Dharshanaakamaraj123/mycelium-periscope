@@ -92,7 +92,21 @@ export const level1 = {
       gateMode: 'all',
     },
   ],
-  sentries: [],
+  sentries: [
+    {
+      id: 's1',
+      waypoints: [
+        { col: 22, row: 10 },
+        { col: 27, row: 10 },
+      ],
+      loopMode: 'pingpong',
+      speed: 48,
+      fovDeg: 60,
+      viewRange: 170,
+      detectTime: 1.4,
+      waitSec: 0.9,
+    },
+  ],
   empPylons: [],
   sporeTraps: [],
   exitPortal: {

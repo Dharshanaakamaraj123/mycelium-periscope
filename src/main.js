@@ -30,6 +30,7 @@ import {
   updatePrisms,
 } from './entities/prism.js';
 import { createReceptor, updateReceptors } from './entities/receptor.js';
+import { createSentry, updateSentries } from './entities/sentry.js';
 import { getLevelById } from './levels/index.js';
 import { Renderer } from './render/renderer.js';
 import { computeOpticalBeams } from './systems/optics.js';
@@ -47,6 +48,7 @@ function hydrateChamberWorld(level) {
   const rawPrisms = Array.isArray(level?.prisms) ? level.prisms : [];
   const rawReceptors = Array.isArray(level?.receptors) ? level.receptors : [];
   const rawBridges = Array.isArray(level?.bridges) ? level.bridges : [];
+  const rawSentries = Array.isArray(level?.sentries) ? level.sentries : [];
   const rawPortal = level?.exitPortal ?? { col: 27, row: 9, requiredReceptors: [] };
 
   return {
@@ -55,6 +57,7 @@ function hydrateChamberWorld(level) {
     prisms: rawPrisms.map((p) => createPrism(p)),
     receptors: rawReceptors.map((r) => createReceptor(r)),
     bridges: rawBridges.map((b) => createHyphaeBridge(b)),
+    sentries: rawSentries.map((s) => createSentry(s)),
     exitPortal: createExitPortal(rawPortal),
   };
 }
@@ -212,6 +215,7 @@ function registerApplicationStates(
         worldState.prisms = hydrated.prisms;
         worldState.receptors = hydrated.receptors;
         worldState.bridges = hydrated.bridges;
+        worldState.sentries = hydrated.sentries;
         worldState.exitPortal = hydrated.exitPortal;
         worldState.beams = computeOpticalBeams(worldState);
         worldState.beamsDirty = false;
@@ -226,6 +230,11 @@ function registerApplicationStates(
         );
         player.x = settled.x;
         player.y = settled.y;
+
+        updateSentries(hydrated.sentries, 0.001, {
+          tilemap: hydrated.tilemap,
+          target: player,
+        });
 
         camera.reset();
         camera.snapTo(player, hydrated.tilemap.width, hydrated.tilemap.height);
@@ -270,6 +279,7 @@ function registerApplicationStates(
       updateReceptors(worldState.receptors, worldState.beams, dt);
       updateHyphaeNetwork(bridges, worldState.receptors, player, dt, tilemap.tileSize);
       maintainPlayerBridgeSafety(player, tilemap, bridges);
+      updateSentries(worldState.sentries, dt, { tilemap, target: player });
       updateExitPortal(worldState.exitPortal, worldState.receptors, dt);
 
       camera.update(dt, {
@@ -397,6 +407,7 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     prisms: initialWorld.prisms,
     receptors: initialWorld.receptors,
     bridges: initialWorld.bridges,
+    sentries: initialWorld.sentries,
     exitPortal: initialWorld.exitPortal,
     beams: [],
     beamsDirty: true,
@@ -482,6 +493,7 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     emitters: worldState.emitters,
     receptors: worldState.receptors,
     bridges: worldState.bridges,
+    sentries: worldState.sentries,
     exitPortal: worldState.exitPortal,
     beams: worldState.beams,
     camera,

@@ -58,6 +58,20 @@ export const HYPHAE_CONFIG = Object.freeze({
   retractBufferSec: 0.75,
 });
 
+export const SENTRY_CONFIG = Object.freeze({
+  radius: 11,
+  defaultSpeed: 64,
+  defaultFovDeg: 65,
+  defaultViewRange: 190,
+  defaultDetectTime: 1.4,
+  defaultWaitSec: 0.6,
+  turnSpeed: 5.5,
+  investigateSpeedFactor: 1.1,
+  investigateHoldSec: 2.2,
+  visionRayCount: 18,
+  walkCycleRate: 7.5,
+});
+
 export const GAME_STATES = Object.freeze({
   TITLE: 'TITLE',
   LEVEL_SELECT: 'LEVEL_SELECT',
