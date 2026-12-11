@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Mycelium Periscope — Automated Tests</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: system-ui, sans-serif;
+        background: #080f15;
+        color: #e6f6f3;
+      }
+
+      body {
+        max-width: 860px;
+        margin: 3rem auto;
+        padding: 0 1.25rem;
+      }
+
+      h1 {
+        color: #3be8d0;
+        font-size: 1.5rem;
+      }
+
+      #summary {
+        font-weight: 700;
+      }
+
+      #results {
+        overflow-wrap: anywhere;
+        padding: 1rem;
+        border: 1px solid #24404a;
+        background: #0c171e;
+        line-height: 1.55;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Mycelium Periscope — Automated Tests</h1>
+      <p id="summary" role="status" aria-live="polite">Starting tests…</p>
+      <pre id="results" aria-live="polite">Loading browser test suite…</pre>
+    </main>
+    <script type="module" src="./testRunner.js"></script>
+  </body>
+</html>
