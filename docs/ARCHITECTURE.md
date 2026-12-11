@@ -164,10 +164,9 @@
 - **`src/render/vfx.js`:** Renders additive beam cores, EMP telegraph/shockwave rings, Sentry vision cone gradients, receptor charge halos, portal vortex rings, and stealth warning vignettes.
 
 ### 3.12 Audio
-- **`src/audio/audioEngine.js`:** Lazily creates and unlocks `AudioContext` on the player's first keypress (respecting browser autoplay policy), manages master `GainNode`, and persists mute state (`M` key).
-- **`src/audio/sfx.js`:** Synthesizes procedural sounds via Web Audio oscillators, noise buffers, and biquad filters (zero external audio files):
-  - Subterranean harmonic ambient drone bed tuned per level depth.
-  - Soft footsteps (muffled when sneaking), crystalline prism rotation clicks, ascending harmonic chimes for receptor locks, organic shimmer for hyphae bridges, low-pass electric thump/crackle for EMP pulses, hissing burst for spore eruptions, and pulsing synth tension during Sentry suspicion/alert.
+- **`src/audio/audioEngine.js`:** Creates the Web Audio graph on the first keyboard gesture, respecting autoplay restrictions. Independent master, SFX, and ambience gain paths support live volume/mute changes; ambient oscillators fade between menus, gameplay depth, pause, failure, and victory scenes.
+- **`src/audio/sfx.js`:** Converts lightweight simulation events into spatialized procedural oscillator and filtered-noise cues. Cooldowns, frame-level coalescing, a shared noise buffer, and a bounded voice count keep playback controlled. Events cover footsteps, prism rotations, receptor/bridge activation, EMP, spore traps, Sentry alert transitions, checkpoints, portal opening, and level completion.
+- **Audio Settings:** Master volume, SFX volume, and the global `M` mute toggle are applied immediately and persisted through `MenuManager` and the existing versioned `SaveManager` settings.
 
 ### 3.13 HUD, Menus and Accessibility
 - **`src/ui/hud.js`:** Canvas-rendered (or crisp overlay) minimal HUD showing current chamber name/number, Portal Seal pips, active Sentry detection bar, nearby EMP pulse countdown indicator, Lantern/Sneak status pills, and contextual world-space keyboard prompts (`[Q / E] Rotate`, `[Tab] Peek`, `LOCKED`).

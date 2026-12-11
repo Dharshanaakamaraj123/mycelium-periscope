@@ -170,6 +170,10 @@ function registerApplicationStates(
     worldState.activeCheckpoint = checkpoint;
     worldState.runElapsedSec = elapsedSec;
     worldState.runSaveTimer = 0;
+    worldState.footstepTimer = 0;
+    worldState.audioActiveReceptors = new Set(
+      hydrated.receptors.filter((receptor) => receptor.active).map((receptor) => receptor.id)
+    );
     worldState.beamsDirty = false;
     worldState.introTimer = INTRO_BANNER_DURATION;
 
@@ -272,9 +276,7 @@ function registerApplicationStates(
       camera.isPeeking = false;
     },
     update: (dt) => {
-      if (input.wasPressed('MUTE')) {
-        audioEngine.toggleMute();
-      }
+      sfx.update(dt);
       if (input.wasPressed('RESTART')) {
         const level = worldState.level ?? loadLevelDescriptor(1);
         initializeChamber(level);
@@ -300,6 +302,7 @@ function registerApplicationStates(
       const tilemap = worldState.tilemap;
       const prisms = worldState.prisms;
       const bridges = worldState.bridges;
+      const frameEvents = [];
       const peeking = input.isDown('PEEK');
       player.isPeeking = peeking;
 
@@ -309,52 +312,93 @@ function registerApplicationStates(
         prisms,
         activeBridges: bridges,
       });
+      if (!peeking && player.getSpeed() > 26) {
+        worldState.footstepTimer = Math.max(0, worldState.footstepTimer - dt);
+        if (worldState.footstepTimer === 0) {
+          frameEvents.push({
+            type: 'footstep',
+            x: player.x,
+            sneaking: player.isSneaking,
+          });
+          worldState.footstepTimer = player.isSneaking ? 0.52 : 0.34;
+        }
+      } else {
+        worldState.footstepTimer = 0;
+      }
+
       const interaction = handlePrismInteraction(player, prisms, peeking ? null : input, tilemap);
+      if (interaction?.rotated) {
+        frameEvents.push({
+          type: 'prismRotated',
+          x: interaction.prism?.x,
+          direction: interaction.direction,
+        });
+      }
       updatePrisms(prisms, dt);
       const emp = updateEmpSystem(worldState, dt, peeking ? null : input);
+      if (emp?.justActivated) {
+        frameEvents.push({ type: 'empPlayer', x: player.x });
+      }
+      if ((emp?.justDischargedPylons ?? 0) > 0) {
+        const pylon = worldState.empPylons.find((candidate) => candidate.shockwaveAlpha > 0);
+        frameEvents.push({ type: 'empPylon', x: pylon?.x });
+      }
+      if (emp?.justActivated || (emp?.justDischargedPylons ?? 0) > 0) {
+        if (menuManager.settings.screenShake) {
+          camera.addShake(emp?.justActivated ? 0.28 : 0.22);
+        }
+      }
 
       if (interaction?.rotated || worldState.beamsDirty) {
         worldState.beams = computeOpticalBeams(worldState);
         worldState.beamsDirty = false;
       }
       updateReceptors(worldState.receptors, worldState.beams, dt);
+      for (let i = 0; i < worldState.receptors.length; i += 1) {
+        const receptor = worldState.receptors[i];
+        if (receptor.active && !worldState.audioActiveReceptors.has(receptor.id)) {
+          frameEvents.push({ type: 'receptorCharged', x: receptor.x });
+          worldState.audioActiveReceptors.add(receptor.id);
+        } else if (!receptor.active) {
+          worldState.audioActiveReceptors.delete(receptor.id);
+        }
+      }
       updateHyphaeNetwork(bridges, worldState.receptors, player, dt, tilemap.tileSize);
+      for (let i = 0; i < bridges.length; i += 1) {
+        if (bridges[i].justActivated) {
+          const tile = bridges[i].tiles[0];
+          frameEvents.push({
+            type: 'bridgeBloomed',
+            x: tile ? (tile.col + 0.5) * tilemap.tileSize : player.x,
+          });
+        }
+      }
       maintainPlayerBridgeSafety(player, tilemap, bridges);
-      const sporeResult = updateSporeTraps(worldState, dt, renderer.particles);
-      updateSentries(worldState.sentries, dt, { tilemap, target: player });
-
-      if (emp?.justActivated) {
-        sfx.playEmpCue('pulse');
-        if (menuManager.settings.screenShake) {
-          camera.addShake(0.28);
+      updateSporeTraps(worldState, dt, renderer.particles);
+      for (let i = 0; i < worldState.sporeTraps.length; i += 1) {
+        const trap = worldState.sporeTraps[i];
+        if (trap.justTriggered) {
+          frameEvents.push({ type: 'sporeWarning', x: trap.x });
         }
-      } else if ((emp?.justDischargedPylons ?? 0) > 0) {
-        sfx.playEmpCue('pylon');
-        if (menuManager.settings.screenShake) {
-          camera.addShake(0.22);
-        }
-      } else {
-        for (let i = 0; i < worldState.sentries.length; i += 1) {
-          if (worldState.sentries[i]?.justRecoveredFromEmp) {
-            sfx.playEmpCue('recover');
-            break;
+        if (trap.justErupted) {
+          frameEvents.push({ type: 'sporeEruption', x: trap.x });
+          if (menuManager.settings.screenShake) {
+            camera.addShake(0.18);
           }
         }
       }
-
-      if (sporeResult.eruptedCount > 0) {
-        sfx.playSporeCue('erupt');
-        if (menuManager.settings.screenShake) {
-          camera.addShake(0.18);
+      updateSentries(worldState.sentries, dt, { tilemap, target: player });
+      for (let i = 0; i < worldState.sentries.length; i += 1) {
+        const sentry = worldState.sentries[i];
+        if (sentry.justRecoveredFromEmp) {
+          frameEvents.push({ type: 'empRecover', x: sentry.x });
         }
-      } else if (sporeResult.triggeredCount > 0) {
-        sfx.playSporeCue('warn');
       }
 
       const stealth = updateStealthSystem(worldState, dt);
-      sfx.update(dt);
       if (stealth?.captured) {
-        sfx.playStealthCue('capture');
+        frameEvents.push({ type: 'capture', x: player.x });
+        sfx.processEvents(frameEvents, worldState);
         if (menuManager.settings.screenShake) {
           camera.addShake(0.45);
         }
@@ -366,12 +410,18 @@ function registerApplicationStates(
         return;
       }
       if (stealth?.justEnteredAlert) {
-        sfx.playStealthCue('alert');
+        const sentry = worldState.sentries.find((candidate) => candidate.alertLevel === 'ALERT');
+        frameEvents.push({ type: 'alert', x: sentry?.x });
       } else if (stealth?.justEnteredSuspicion) {
-        sfx.playStealthCue('suspicion');
+        const sentry = worldState.sentries.find((candidate) => candidate.alertLevel === 'SUSPICIOUS');
+        frameEvents.push({ type: 'suspicion', x: sentry?.x });
       }
 
+      const portalWasOpen = worldState.exitPortal.open;
       updateExitPortal(worldState.exitPortal, worldState.receptors, dt);
+      if (!portalWasOpen && worldState.exitPortal.open) {
+        frameEvents.push({ type: 'portalOpened', x: worldState.exitPortal.x });
+      }
 
       // Update active run checkpoint state cleanly without persistent save progression
       const checkpoints = worldState.level?.checkpoints;
@@ -399,6 +449,7 @@ function registerApplicationStates(
               latchedReceptors: latchedIds,
             };
             player.activeCheckpointId = cp.id;
+            frameEvents.push({ type: 'checkpoint', x: cx });
             persistCurrentRun();
             announce(`Checkpoint ${cp.id} activated.`);
           }
@@ -414,6 +465,7 @@ function registerApplicationStates(
       });
 
       renderer.update(dt, menuManager.settings, bridges);
+      sfx.processEvents(frameEvents, worldState);
 
       if (isPlayerAtExitPortal(player, worldState.exitPortal)) {
         stateMachine.transition(GAME_STATES.CHAMBER_CLEAR, {
@@ -439,9 +491,6 @@ function registerApplicationStates(
     },
     exit: () => input.clear(),
     update: () => {
-      if (input.wasPressed('MUTE')) {
-        audioEngine.toggleMute();
-      }
       if (input.wasPressed('PAUSE')) {
         stateMachine.transition(GAME_STATES.PLAYING);
       } else if (input.wasPressed('CONFIRM')) {
@@ -474,6 +523,7 @@ function registerApplicationStates(
       const requestedId = payload?.levelId ?? worldState.level?.id ?? 1;
       const level = loadLevelDescriptor(requestedId) ?? loadLevelDescriptor(1);
       recordLevelCompletion(saveManager, level.id, worldState.runElapsedSec);
+      sfx.processEvents([{ type: 'levelComplete' }], worldState);
       clearedChamberInfo = {
         levelId: level.id,
         levelName: level.name,
@@ -633,6 +683,8 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     activeCheckpoint: null,
     runElapsedSec: 0,
     runSaveTimer: 0,
+    footstepTimer: 0,
+    audioActiveReceptors: new Set(),
     beams: [],
     beamsDirty: true,
     introTimer: INTRO_BANNER_DURATION,
@@ -652,6 +704,19 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
   const stateMachine = new StateMachine(GAME_STATES.TITLE, {
     onTransition: (nextState) => {
       input.clear();
+      if (nextState === GAME_STATES.PLAYING) {
+        sfx.setScene('gameplay', worldState.level?.id);
+      } else if (nextState === GAME_STATES.PAUSED) {
+        sfx.setScene('paused', worldState.level?.id);
+      } else if (nextState === GAME_STATES.CHAMBER_CLEAR) {
+        sfx.setScene('clear', worldState.level?.id);
+      } else if (nextState === GAME_STATES.FAIL) {
+        sfx.setScene('fail', worldState.level?.id);
+      } else if (nextState === GAME_STATES.WIN) {
+        sfx.setScene('victory', worldState.level?.id);
+      } else {
+        sfx.setScene('menu');
+      }
       if (nextState === GAME_STATES.TITLE && menuManager.currentScreen !== MENU_SCREENS.TITLE) {
         menuManager.syncScreen(MENU_SCREENS.TITLE);
       } else if (
@@ -667,6 +732,8 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     saveManager,
     onAnnounce: announce,
     onScreenChange: (nextScreen) => {
+      sfx.setScene('menu');
+      sfx.processEvents([{ type: 'menuTransition' }], worldState);
       if (
         nextScreen === MENU_SCREENS.LEVEL_SELECT &&
         stateMachine.currentState !== GAME_STATES.LEVEL_SELECT
@@ -682,13 +749,21 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     onEnterChamber: (levelId, resumeRun = null) => {
       stateMachine.transition(GAME_STATES.PLAYING, { levelId, resumeRun });
     },
+    onSettingsChange: (settings) => {
+      audioEngine.setVolumes({
+        master: settings.masterVolume,
+        sfx: settings.sfxVolume,
+      });
+      audioEngine.setMuted(settings.muted);
+    },
   });
 
-  audioEngine.muted = Boolean(menuManager.settings.muted);
+  audioEngine.setMuted(menuManager.settings.muted);
   audioEngine.setVolumes({
     master: menuManager.settings.masterVolume,
     sfx: menuManager.settings.sfxVolume,
   });
+  audioEngine.setScene('menu');
 
   registerApplicationStates(stateMachine, {
     menuManager,
@@ -705,6 +780,12 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
 
   input.setRawKeyListener((event) => {
     audioEngine.unlock();
+    if (event.code === 'KeyM' && !event.repeat) {
+      const muted = audioEngine.toggleMute();
+      menuManager.setMuted(muted);
+      sfx.processEvents([{ type: 'muteToggle' }], worldState);
+      announce(muted ? 'Audio muted.' : 'Audio unmuted.');
+    }
     stateMachine.handleKeyDown(event);
   });
 

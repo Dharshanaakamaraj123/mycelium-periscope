@@ -77,11 +77,13 @@ export class MenuManager {
     onAnnounce = null,
     onScreenChange = null,
     onEnterChamber = null,
+    onSettingsChange = null,
   } = {}) {
     this.saveManager = saveManager;
     this.onAnnounce = onAnnounce;
     this.onScreenChange = typeof onScreenChange === 'function' ? onScreenChange : null;
     this.onEnterChamber = typeof onEnterChamber === 'function' ? onEnterChamber : null;
+    this.onSettingsChange = typeof onSettingsChange === 'function' ? onSettingsChange : null;
     this.atmosphere = new MenuAtmosphere();
 
     this.currentScreen = MENU_SCREENS.TITLE;
@@ -125,7 +127,14 @@ export class MenuManager {
       const result = this.saveManager.saveSettings(merged);
       this.storagePersisted = Boolean(result?.persisted);
     }
+    if (this.onSettingsChange) {
+      this.onSettingsChange({ ...this.settings });
+    }
     this._refreshProgress();
+  }
+
+  setMuted(muted) {
+    this._persistSettings({ muted: Boolean(muted) });
   }
 
   _refreshProgress() {
