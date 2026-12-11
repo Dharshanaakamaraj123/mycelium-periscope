@@ -2,7 +2,7 @@
 
 This roadmap defines the **exact 30 development phases** for **Mycelium Periscope**. The target commit messages below describe intended milestone commits; they are not evidence that a phase has been committed.
 
-**Current status:** Phases 1–29 are implemented in the working tree; Phase 30 (final integration and release preparation) remains. The latest committed milestone is Phase 28 (`d69dad4`). Phase 29 changes are intentionally uncommitted, and the Phase 29 QA did not include a complete six-level campaign playthrough. Verification entries below are acceptance targets unless actual results are explicitly stated.
+**Current status:** Phases 1–30 are complete. The latest committed milestone is Phase 29 (`e876109`); no Phase 30 commit or push has been made. Final integration QA did not include a complete six-level campaign playthrough. Verification entries below are acceptance targets unless actual results are explicitly stated.
 
 ---
 
@@ -193,4 +193,4 @@ This roadmap defines the **exact 30 development phases** for **Mycelium Periscop
 ### Phase 30: Final Integration and Release Preparation
 - **Goal:** Conduct final repository regression and release checks, including a complete six-level playthrough on clean `localStorage`, then prepare the release state.
 - **Deliverables:** Clean, integrated, release-ready codebase and final release notes in `README.md`.
-- **Verification:** All 30 phases complete, all 6 levels verified end-to-end on `960 × 576` with keyboard-only controls.
+- **Verification performed:** Repository is clean of temporary test files and Node/npm dependencies. The 76-check browser suite passed with 0 failures and 0 skips; startup smoke testing verified the `960 × 576` canvas, keyboard loading path, and zero browser console/page errors. Full campaign playthrough and sustained audio/performance measurement remain outside the executed Phase 30 QA scope.

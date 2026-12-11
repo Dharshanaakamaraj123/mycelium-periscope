@@ -13,7 +13,7 @@ progression and save fallback, keyboard menu navigation, audio fallback, and
 reduced-motion behavior. It uses isolated in-memory storage and does not change
 the browser's game save.
 
-The Phase 29 run completed **76 checks: 76 passed, 0 failed, 0 skipped**. This
+The final Phase 30 run completed **76 checks: 76 passed, 0 failed, 0 skipped**. This
 browser suite does not prove that every level is fully solvable, perform a full
 campaign playthrough, benchmark sustained frame rate, or test audible output on
 every browser/device. Python 3 and a modern browser are sufficient; Node.js,

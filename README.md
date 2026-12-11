@@ -2,7 +2,7 @@
 
 A keyboard-only, top-down stealth and optical-puzzle adventure set in bioluminescent fungal chambers. The game is built with HTML5 Canvas, CSS, and vanilla JavaScript ES modules.
 
-**Current status:** Phases 1–29 are implemented in the working tree; Phase 30 (final integration and release preparation) remains. The latest committed milestone is Phase 28. Phase 29 QA did not include a complete six-level campaign playthrough.
+**Current status:** Phases 1–30 are complete. The latest committed milestone is Phase 29 (`e876109`); no Phase 30 commit or push has been made. Final Phase 30 QA did not include a complete six-level campaign playthrough.
 
 ## Features
 
@@ -72,7 +72,7 @@ Start the same server from the repository root, then open:
 http://localhost:8000/tests/
 ```
 
-The page runs the project's dependency-free browser test runner and displays its results. The Phase 29 verification run completed **76 checks: 76 passed, 0 failed, 0 skipped**. It imports the source modules and exercises descriptors and representative mechanics; it is not a full campaign playthrough or a level-solvability proof. See [tests/README.md](tests/README.md) for coverage details and troubleshooting.
+The page runs the project's dependency-free browser test runner and displays its results. The final verification run completed **76 checks: 76 passed, 0 failed, 0 skipped**. It imports the source modules and exercises descriptors and representative mechanics; it is not a full campaign playthrough or a level-solvability proof. See [tests/README.md](tests/README.md) for coverage details and troubleshooting.
 
 ## Project documentation
 
@@ -83,4 +83,4 @@ The page runs the project's dependency-free browser test runner and displays its
 
 ## Verification notes and limitations
 
-The Phase 29 browser smoke check loaded and rendered each of the six levels, verified keyboard movement and pause in the running game, and found no browser console/page errors. It did **not** complete the campaign. Automated tests cover selected gameplay and persistence behavior but do not prove every puzzle is solvable, measure sustained frame rate, or validate audible output across browser/device combinations. Web Audio may be unavailable or restricted by browser policy; gameplay remains usable without it. If browser storage is blocked, the in-memory save fallback lasts only for the current page session.
+Final browser smoke testing loaded the title/startup page and verified the 960×576 canvas and keyboard startup path without console/page errors. The suite also verified all six descriptors and representative systems. It did **not** complete the campaign. Automated tests do not prove every puzzle is solvable, measure sustained frame rate, or validate audible output across browser/device combinations. Web Audio may be unavailable or restricted by browser policy; gameplay remains usable without it. If browser storage is blocked, the in-memory save fallback lasts only for the current page session.

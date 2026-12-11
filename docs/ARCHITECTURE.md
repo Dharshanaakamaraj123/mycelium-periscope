@@ -353,8 +353,8 @@ All 6 fixed levels share **100% of engine, physics, optics, AI, hazard, renderin
 
 ### 8.3 Testing & Verification
 - **Browser Suite (`tests/`):** A dependency-free browser page imports all 43 source modules and runs behavior checks for level descriptors and representative movement, optics, stealth, EMP, traps, progression, saves, keyboard menus, audio fallback, and reduced motion.
-- **Phase 29 Results:** The suite completed with 76 passed, 0 failed, and 0 skipped. A separate browser smoke check loaded/rendered all six levels, exercised keyboard movement and pause, and reported no console/page errors.
-- **Coverage Limits:** These checks are not a solvability proof or full campaign playthrough; sustained performance and audible output were not benchmarked. Phase 30 remains the final integration/release phase.
+- **Final Results:** The suite completed with 76 passed, 0 failed, and 0 skipped. A final browser startup smoke check verified the 960×576 canvas and title/startup flow with no console/page errors.
+- **Coverage Limits:** These checks are not a solvability proof or full campaign playthrough; sustained performance and audible output were not benchmarked.
 
 ---
 
