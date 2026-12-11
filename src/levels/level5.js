@@ -47,6 +47,7 @@ export const level5 = {
   spawn: { col: 2, row: 14, facing: 0 },
   checkpoints: [
     { id: 'cp1', col: 12, row: 13 },
+    { id: 'cp2', col: 17, row: 13 },
   ],
   emitters: [
     { id: 'em1', col: 1, row: 11, dir: 0, wavelength: WAVELENGTHS.CYAN },

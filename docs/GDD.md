@@ -211,13 +211,13 @@ Exactly **6 levels** constitute the complete game, each featuring a distinct vis
 | Dimension | L1: Entrance | L2: Hyphae | L3: Labyrinth | L4: EMP Chambers | L5: Depths | L6: Core |
 |---|---|---|---|---|---|---|
 | **Primary Focus** | Controls & 1st Prism | Bridges & Splitters | Stealth & Spore Traps | Timing & EMP Locks | Multi-System Synthesis | Mastery & Convergence |
-| **Prism Count / Bounces** | 2–3 / 1–2 bounces | 4 / 2–3 + split | 4–5 / 3 bounces | 5 / 3–4 bounces | 6 / 4 bounces | 7–8 / 5+ + dual split |
-| **Receptor Seals Required** | 1 | 2 | 2 | 2 (1 latched, 1 live) | 3 | 3 (simultaneous) |
-| **Sentry Count & Speed** | 1 (Slow) | 2 (Slow–Med) | 3 (Medium) | 3 (Med–Fast) | 3–4 (Fast) | 4 (Fast, tight overlap) |
-| **Detection Fill Time** | 1.4s | 1.2s | 1.0s | 0.9s | 0.8s | 0.7s |
-| **Dormant Spore Traps** | None | None | Moderate (corridors) | Sparse (flanks) | Dense (fields) | High (ring chokepoints) |
-| **EMP Pylons / Lock Duration** | None | None | None | 2 pylons / 4.0s lock | 2 pylons / 4.0s lock | 3 staggered / 4.5s lock |
-| **Mid-Level Checkpoint** | Start only (short) | 1 checkpoint | 1 checkpoint | 1 checkpoint | 2 checkpoints | 2 checkpoints |
+| **Prisms / Routing** | 3 / introductory split | 5 / two splitters | 6 / maze and dual wavelength | 7 / three splitters and timed locks | 7 / multi-wavelength chain | 3 / three independent color lanes |
+| **Portal Receptors** | 2 | 3 | 3 | 4 | 4 | 3 |
+| **Sentries / Patrol Speed** | 1 / 48 | 3 / 52–56 | 3 / 56–58 | 3 / 58–60 | 4 / 56–62 | 3 / 64–68 |
+| **Sentry Detection Time** | 1.4s | 1.3–1.35s | 1.25–1.3s | 1.2–1.25s | 1.2–1.25s | 1.1–1.15s |
+| **Spore Traps** | None | 2 | 4 | 2 | 4 | 6 |
+| **EMP Pylons / Prism Lock** | None | None | None | 2 cycle + 1 receptor / 3.6–3.8s cycle locks | 2 cycle + 1 receptor / 3.4–3.5s cycle locks | 3 staggered / 3.2s |
+| **Checkpoints** | 1 early | 1 | 1 | 1 | 2 | 2 |
 
 ---
 
