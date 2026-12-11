@@ -6,6 +6,8 @@
 
 import { PLAYER_CONFIG, TILE_SIZE, TILE_TYPES } from '../config.js';
 
+const COLOR_CHANNEL_CACHE = new Map();
+
 function tileHash(col, row, salt = 0) {
   let h = (col * 374761393 + row * 668265263 + salt * 1442695041) | 0;
   h = ((h ^ (h >>> 13)) * 1274126177) | 0;
@@ -14,12 +16,20 @@ function tileHash(col, row, salt = 0) {
 }
 
 function colorChannels(color) {
-  const match = /^#?([\da-f]{6})$/i.exec(color ?? '');
+  const key = typeof color === 'string' ? color : '';
+  const cached = COLOR_CHANNEL_CACHE.get(key);
+  if (cached) {
+    return cached;
+  }
+  const match = /^#?([\da-f]{6})$/i.exec(key);
   if (!match) {
+    COLOR_CHANNEL_CACHE.set(key, '59, 232, 208');
     return '59, 232, 208';
   }
   const value = Number.parseInt(match[1], 16);
-  return `${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}`;
+  const channels = `${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}`;
+  COLOR_CHANNEL_CACHE.set(key, channels);
+  return channels;
 }
 
 export class EnvironmentRenderer {

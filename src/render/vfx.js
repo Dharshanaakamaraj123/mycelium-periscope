@@ -9,6 +9,12 @@ import { clamp } from '../core/math.js';
 import { SPORE_TRAP_STATES } from '../entities/sporeTrap.js';
 
 const MAX_WORLD_GLOWS = 24;
+const COLOR_CHANNEL_CACHE = new Map();
+const SPORE_CAP_OFFSETS = Object.freeze([
+  Object.freeze({ x: -3.5, y: -2.2, r: 2.8 }),
+  Object.freeze({ x: 3.6, y: -1.8, r: 2.5 }),
+  Object.freeze({ x: 0.2, y: 3.4, r: 3.0 }),
+]);
 const WAVELENGTH_COLORS = Object.freeze({
   cyan: '#3be8d0',
   amber: '#f5b642',
@@ -16,12 +22,20 @@ const WAVELENGTH_COLORS = Object.freeze({
 });
 
 function colorChannels(color) {
-  const match = /^#?([\da-f]{6})$/i.exec(color ?? '');
+  const key = typeof color === 'string' ? color : '';
+  const cached = COLOR_CHANNEL_CACHE.get(key);
+  if (cached) {
+    return cached;
+  }
+  const match = /^#?([\da-f]{6})$/i.exec(key);
   if (!match) {
+    COLOR_CHANNEL_CACHE.set(key, '59, 232, 208');
     return '59, 232, 208';
   }
   const value = Number.parseInt(match[1], 16);
-  return `${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}`;
+  const channels = `${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}`;
+  COLOR_CHANNEL_CACHE.set(key, channels);
+  return channels;
 }
 
 function renderGlow(ctx, x, y, radius, color, alpha, phase, time, reducedMotion) {
@@ -331,13 +345,8 @@ export function renderSporeTraps(ctx, worldState, accessibility = null) {
               ? '#72f5e6'
               : '#b7c756';
     ctx.fillStyle = capColor;
-    const capOffsets = [
-      { x: -3.5, y: -2.2, r: 2.8 },
-      { x: 3.6, y: -1.8, r: 2.5 },
-      { x: 0.2, y: 3.4, r: 3.0 },
-    ];
-    for (let c = 0; c < capOffsets.length; c += 1) {
-      const cap = capOffsets[c];
+    for (let c = 0; c < SPORE_CAP_OFFSETS.length; c += 1) {
+      const cap = SPORE_CAP_OFFSETS[c];
       ctx.beginPath();
       ctx.arc(cap.x, cap.y, cap.r, 0, Math.PI * 2);
       ctx.fill();

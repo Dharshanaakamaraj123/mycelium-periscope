@@ -31,6 +31,7 @@ export class SfxController {
   constructor(audioEngine) {
     this.audioEngine = audioEngine ?? null;
     this.cooldowns = new Map();
+    this._handledThisFrame = new Set();
     this.stepVariation = 0;
   }
 
@@ -130,7 +131,7 @@ export class SfxController {
       return 0;
     }
     let played = 0;
-    const handledThisFrame = new Set();
+    this._handledThisFrame.clear();
     for (let i = 0; i < events.length; i += 1) {
       const event = events[i];
       if (!event || typeof event.type !== 'string') {
@@ -140,10 +141,10 @@ export class SfxController {
       if (!Object.prototype.hasOwnProperty.call(EVENT_COOLDOWNS, kind)) {
         continue;
       }
-      if (handledThisFrame.has(kind)) {
+      if (this._handledThisFrame.has(kind)) {
         continue;
       }
-      handledThisFrame.add(kind);
+      this._handledThisFrame.add(kind);
       if (this._playLimited(kind, event, worldState)) {
         played += 1;
       }

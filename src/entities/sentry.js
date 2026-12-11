@@ -7,6 +7,8 @@
 import { SENTRY_CONFIG, STEALTH_CONFIG, TILE_SIZE } from '../config.js';
 import { clamp, shortestAngleDiff } from '../core/math.js';
 
+const LINE_OF_SIGHT_RAY_OUT = { x: 0, y: 0, t: 0 };
+
 export const SENTRY_STATES = Object.freeze({
   PATROL: 'PATROL',
   INVESTIGATE: 'INVESTIGATE',
@@ -204,7 +206,7 @@ export function hasLineOfSight(x1, y1, x2, y2, tilemap = null) {
     return true;
   }
   const angle = Math.atan2(dy, dx);
-  const hit = castSolidRay(x1, y1, angle, dist, tilemap);
+  const hit = castSolidRay(x1, y1, angle, dist, tilemap, LINE_OF_SIGHT_RAY_OUT);
   return hit.t >= dist - 1e-2;
 }
 
@@ -285,7 +287,12 @@ export function triggerSentryInvestigation(sentry, targetPos, tilemap = null) {
     sentry.returnTarget = wp ? { x: wp.x, y: wp.y } : { x: sentry.x, y: sentry.y };
   }
 
-  sentry.investigateTarget = { x: tx, y: ty };
+  if (!sentry.investigateTarget) {
+    sentry.investigateTarget = { x: tx, y: ty };
+  } else {
+    sentry.investigateTarget.x = tx;
+    sentry.investigateTarget.y = ty;
+  }
   sentry.investigateBaseAngle = Math.atan2(ty - sentry.y, tx - sentry.x);
   sentry.investigateTimer = SENTRY_CONFIG.investigateHoldSec;
   sentry.stallTimer = 0;
@@ -373,32 +380,37 @@ export function recoverSentryFromEmp(sentry) {
   return true;
 }
 
-function getNextWaypointInfo(sentry) {
+function getNextWaypointIndex(sentry) {
   const count = sentry.waypoints.length;
   if (count <= 1) {
-    return { index: 0, dir: sentry.patrolDir };
+    return 0;
   }
 
   if (sentry.loopMode === 'pingpong') {
-    let next = sentry.waypointIdx + sentry.patrolDir;
-    let dir = sentry.patrolDir;
+    const next = sentry.waypointIdx + sentry.patrolDir;
     if (next >= count) {
-      dir = -1;
-      next = Math.max(0, count - 2);
-    } else if (next < 0) {
-      dir = 1;
-      next = Math.min(count - 1, 1);
+      return Math.max(0, count - 2);
     }
-    return { index: next, dir };
+    if (next < 0) {
+      return Math.min(count - 1, 1);
+    }
+    return next;
   }
 
-  return { index: (sentry.waypointIdx + 1) % count, dir: sentry.patrolDir };
+  return (sentry.waypointIdx + 1) % count;
 }
 
 function advanceWaypointIndex(sentry) {
-  const { index, dir } = getNextWaypointInfo(sentry);
-  sentry.waypointIdx = index;
-  sentry.patrolDir = dir;
+  const count = sentry.waypoints.length;
+  if (sentry.loopMode === 'pingpong' && count > 1) {
+    const candidate = sentry.waypointIdx + sentry.patrolDir;
+    if (candidate >= count) {
+      sentry.patrolDir = -1;
+    } else if (candidate < 0) {
+      sentry.patrolDir = 1;
+    }
+  }
+  sentry.waypointIdx = getNextWaypointIndex(sentry);
 }
 
 function turnToward(sentry, desiredAngle, dt) {
@@ -419,7 +431,7 @@ function moveTowardTarget(sentry, tx, ty, speed, dt, tilemap) {
   if (dist <= 3) {
     sentry.vx = 0;
     sentry.vy = 0;
-    return { arrived: true, movedDist: 0 };
+    return true;
   }
 
   const dirX = dx / dist;
@@ -462,7 +474,7 @@ function moveTowardTarget(sentry, tx, ty, speed, dt, tilemap) {
   }
 
   const remaining = Math.hypot(tx - sentry.x, ty - sentry.y);
-  return { arrived: remaining <= 4, movedDist };
+  return remaining <= 4;
 }
 
 export function updateSentry(sentry, dt, { tilemap = null, target = null } = {}) {
@@ -512,7 +524,7 @@ export function updateSentry(sentry, dt, { tilemap = null, target = null } = {})
       if (currentWp?.facingAngle !== null && currentWp?.facingAngle !== undefined) {
         turnToward(sentry, currentWp.facingAngle, dt);
       } else if (sentry.waypoints.length > 1) {
-        const { index: nextIdx } = getNextWaypointInfo(sentry);
+        const nextIdx = getNextWaypointIndex(sentry);
         const nextWp = sentry.waypoints[nextIdx];
         if (nextWp && (nextWp.x !== sentry.x || nextWp.y !== sentry.y)) {
           turnToward(sentry, Math.atan2(nextWp.y - sentry.y, nextWp.x - sentry.x), dt);
@@ -523,7 +535,7 @@ export function updateSentry(sentry, dt, { tilemap = null, target = null } = {})
       }
     } else {
       const wp = sentry.waypoints[sentry.waypointIdx];
-      const { arrived } = moveTowardTarget(sentry, wp.x, wp.y, sentry.speed, dt, tilemap);
+      const arrived = moveTowardTarget(sentry, wp.x, wp.y, sentry.speed, dt, tilemap);
       if (arrived || sentry.stallTimer > 0.8) {
         sentry.stallTimer = 0;
         const pause = wp.waitSec !== null ? wp.waitSec : sentry.waitSec;
@@ -542,7 +554,7 @@ export function updateSentry(sentry, dt, { tilemap = null, target = null } = {})
         sentry.alertLevel === SENTRY_ALERT_LEVELS.ALERT
           ? STEALTH_CONFIG.alertSpeedFactor
           : SENTRY_CONFIG.investigateSpeedFactor;
-      const { arrived } = moveTowardTarget(
+      const arrived = moveTowardTarget(
         sentry,
         sentry.investigateTarget.x,
         sentry.investigateTarget.y,
@@ -569,7 +581,7 @@ export function updateSentry(sentry, dt, { tilemap = null, target = null } = {})
     if (!dest) {
       sentry.state = SENTRY_STATES.PATROL;
     } else {
-      const { arrived } = moveTowardTarget(sentry, dest.x, dest.y, sentry.speed, dt, tilemap);
+      const arrived = moveTowardTarget(sentry, dest.x, dest.y, sentry.speed, dt, tilemap);
       if (arrived || sentry.stallTimer > 1.0) {
         sentry.stallTimer = 0;
         sentry.returnTarget = null;

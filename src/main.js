@@ -137,6 +137,26 @@ function registerApplicationStates(
     levelName: 'The Fungal Entrance',
     reason: 'Spotted and intercepted by a Spore-Watcher Sentry.',
   };
+  const frameEvents = [];
+  const sentryUpdateContext = { tilemap: null };
+  const cameraUpdateContext = {
+    target: player,
+    worldWidth: CANVAS_WIDTH,
+    worldHeight: CANVAS_HEIGHT,
+    input,
+    screenShakeEnabled: true,
+  };
+  const renderFrameOptions = {
+    ctx: null,
+    accessibility: null,
+    hudRenderer: renderHud,
+  };
+  const renderGameFrame = (ctx, hudRenderer = renderHud) => {
+    renderFrameOptions.ctx = ctx;
+    renderFrameOptions.accessibility = menuManager.settings;
+    renderFrameOptions.hudRenderer = hudRenderer;
+    renderer.render(worldState, renderFrameOptions);
+  };
 
   const menuStateHandler = {
     enter: () => {
@@ -306,7 +326,7 @@ function registerApplicationStates(
       const tilemap = worldState.tilemap;
       const prisms = worldState.prisms;
       const bridges = worldState.bridges;
-      const frameEvents = [];
+      frameEvents.length = 0;
       const peeking = input.isDown('PEEK');
       player.isPeeking = peeking;
 
@@ -401,7 +421,8 @@ function registerApplicationStates(
           }
         }
       }
-      updateSentries(worldState.sentries, dt, { tilemap, target: player });
+      sentryUpdateContext.tilemap = tilemap;
+      updateSentries(worldState.sentries, dt, sentryUpdateContext);
       for (let i = 0; i < worldState.sentries.length; i += 1) {
         const sentry = worldState.sentries[i];
         if (sentry.justRecoveredFromEmp) {
@@ -413,6 +434,7 @@ function registerApplicationStates(
       if (stealth?.captured) {
         frameEvents.push({ type: 'capture', x: player.x });
         sfx.processEvents(frameEvents, worldState);
+        frameEvents.length = 0;
         if (menuManager.settings.screenShake && !menuManager.settings.reducedMotion) {
           camera.addShake(0.45);
         }
@@ -471,17 +493,15 @@ function registerApplicationStates(
         }
       }
 
-      camera.update(dt, {
-        target: player,
-        worldWidth: tilemap ? tilemap.width : CANVAS_WIDTH,
-        worldHeight: tilemap ? tilemap.height : CANVAS_HEIGHT,
-        input,
-        screenShakeEnabled:
-          menuManager.settings.screenShake && !menuManager.settings.reducedMotion,
-      });
+      cameraUpdateContext.worldWidth = tilemap ? tilemap.width : CANVAS_WIDTH;
+      cameraUpdateContext.worldHeight = tilemap ? tilemap.height : CANVAS_HEIGHT;
+      cameraUpdateContext.screenShakeEnabled =
+        menuManager.settings.screenShake && !menuManager.settings.reducedMotion;
+      camera.update(dt, cameraUpdateContext);
 
       renderer.update(dt, menuManager.settings, bridges);
       sfx.processEvents(frameEvents, worldState);
+      frameEvents.length = 0;
 
       if (isPlayerAtExitPortal(player, worldState.exitPortal)) {
         stateMachine.transition(GAME_STATES.CHAMBER_CLEAR, {
@@ -490,12 +510,7 @@ function registerApplicationStates(
         });
       }
     },
-    render: (ctx) =>
-      renderer.render(worldState, {
-        ctx,
-        accessibility: menuManager.settings,
-        hudRenderer: renderHud,
-      }),
+    render: (ctx) => renderGameFrame(ctx),
   });
 
   stateMachine.register(GAME_STATES.PAUSED, {
@@ -514,11 +529,7 @@ function registerApplicationStates(
       }
     },
     render: (ctx) => {
-      renderer.render(worldState, {
-        ctx,
-        accessibility: menuManager.settings,
-        hudRenderer: renderHud,
-      });
+      renderGameFrame(ctx);
       ctx.save();
       ctx.fillStyle = 'rgba(4, 6, 11, 0.72)';
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
@@ -615,11 +626,7 @@ function registerApplicationStates(
       }
     },
     render: (ctx) => {
-      renderer.render(worldState, {
-        ctx,
-        accessibility: menuManager.settings,
-        hudRenderer: null,
-      });
+      renderGameFrame(ctx, null);
       ctx.save();
       ctx.fillStyle = 'rgba(14, 4, 8, 0.78)';
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
