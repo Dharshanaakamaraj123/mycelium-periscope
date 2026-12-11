@@ -149,8 +149,12 @@
   5. *The Mycelium Depths*
   6. *The Mycelium Core*
 - **`src/systems/progression.js`:**
-  - Hydrates a raw level definition into live `Tilemap` + entity collections.
-  - Evaluates `ExitPortal` seal satisfaction (all required receptors active), checkpoint activation, chamber completion timing, zero-alert stealth badge tracking, and transitions between levels or to `WIN` after Level 6.
+  - Validates level grid dimensions, spawn walkability, and receptor links before hydration.
+  - Unlocks each chamber only after completing the previously unlocked chamber; Level 6 completion transitions to `WIN`.
+  - Stores a resume record at chamber start and checkpoint activation, restoring the checkpoint and its latched receptors when continuing a run.
+- **`src/systems/saveManager.js`:**
+  - Sanitizes versioned save data and settings before use; malformed or unavailable `localStorage` falls back to in-memory state.
+  - Retains completion/best-time records, highest sequentially unlocked chamber, run checkpoint data, and existing settings.
 
 ### 3.11 Rendering, Lighting and Particles
 - **`src/render/renderer.js`:** Orchestrates the 2D canvas draw pipeline at `960 × 576` using camera transforms and accessibility overrides.
@@ -314,13 +318,17 @@ const LevelSchema = {
   resumeRun: null, // or { levelId, checkpointId, latchedReceptorIds: [], elapsedSec }
   settings: {
     muted: false,
-    masterVolume: 0.75,
+    masterVolume: 0.8,
+    sfxVolume: 0.85,
+    screenShake: true,
     highContrast: false,
     colorblindSymbols: true,
     reducedMotion: false
   }
 }
 ```
+- `highestUnlockedLevel` is derived from the contiguous completed-level sequence and never skips a chamber.
+- `resumeRun` is saved at run start, checkpoint activation, pause/failure, and periodically during play. A saved checkpoint resumes at its configured tile with its recorded latched receptors; otherwise the chamber restarts at its spawn.
 
 ---
 

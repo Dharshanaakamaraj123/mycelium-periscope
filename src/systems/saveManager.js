@@ -1,9 +1,11 @@
 /**
  * Versioned localStorage save/resume manager and user settings persistence.
- * Tier 1 module — Phase 4 adds safe settings persistence; full run save/resume scheduled for Phase 22.
+ * Tier 1 module.
  */
 
-import { SAVE_STORAGE_KEY } from '../config.js';
+import { LEVEL_COUNT, SAVE_STORAGE_KEY } from '../config.js';
+
+const MAX_RUN_TIME_SEC = 31_536_000;
 
 export function createDefaultSettings() {
   return {
@@ -28,7 +30,7 @@ export function createDefaultSaveData() {
 }
 
 function clampUnit(value, fallback) {
-  if (typeof value !== 'number' || Number.isNaN(value)) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
     return fallback;
   }
   return Math.max(0, Math.min(1, Math.round(value * 100) / 100));
@@ -36,7 +38,7 @@ function clampUnit(value, fallback) {
 
 export function sanitizeSettings(raw) {
   const defaults = createDefaultSettings();
-  if (!raw || typeof raw !== 'object') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return defaults;
   }
   return {
@@ -51,6 +53,85 @@ export function sanitizeSettings(raw) {
   };
 }
 
+function sanitizeLevels(raw) {
+  const levels = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return levels;
+  }
+  for (let id = 1; id <= LEVEL_COUNT; id += 1) {
+    const entry = raw[String(id)];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      continue;
+    }
+    const sanitized = {
+      completed: entry.completed === true,
+      zeroAlertBadge: entry.zeroAlertBadge === true,
+    };
+    if (
+      typeof entry.bestTimeSec === 'number' &&
+      Number.isFinite(entry.bestTimeSec) &&
+      entry.bestTimeSec >= 0 &&
+      entry.bestTimeSec <= MAX_RUN_TIME_SEC
+    ) {
+      sanitized.bestTimeSec = entry.bestTimeSec;
+    }
+    if (sanitized.completed || sanitized.zeroAlertBadge || sanitized.bestTimeSec !== undefined) {
+      levels[String(id)] = sanitized;
+    }
+  }
+  return levels;
+}
+
+function sanitizeResumeRun(raw, highestUnlockedLevel) {
+  if (
+    !raw ||
+    typeof raw !== 'object' ||
+    !Number.isInteger(raw.levelId) ||
+    raw.levelId < 1 ||
+    raw.levelId > highestUnlockedLevel ||
+    raw.levelId > LEVEL_COUNT
+  ) {
+    return null;
+  }
+  const checkpointId =
+    typeof raw.checkpointId === 'string' && raw.checkpointId.length <= 64
+      ? raw.checkpointId
+      : null;
+  const latchedReceptorIds = Array.isArray(raw.latchedReceptorIds)
+    ? [...new Set(
+        raw.latchedReceptorIds.filter(
+          (id) => typeof id === 'string' && id.length > 0 && id.length <= 64
+        )
+      )].slice(0, 64)
+    : [];
+  const elapsedSec =
+    typeof raw.elapsedSec === 'number' && Number.isFinite(raw.elapsedSec)
+      ? Math.max(0, Math.min(MAX_RUN_TIME_SEC, raw.elapsedSec))
+      : 0;
+  return { levelId: raw.levelId, checkpointId, latchedReceptorIds, elapsedSec };
+}
+
+export function sanitizeSaveData(raw) {
+  const defaults = createDefaultSaveData();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.version !== 1) {
+    return defaults;
+  }
+
+  const levels = sanitizeLevels(raw.levels);
+  let highestUnlockedLevel = 1;
+  while (highestUnlockedLevel < LEVEL_COUNT && levels[String(highestUnlockedLevel)]?.completed) {
+    highestUnlockedLevel += 1;
+  }
+  const resumeRun = sanitizeResumeRun(raw.resumeRun, highestUnlockedLevel);
+  return {
+    version: 1,
+    highestUnlockedLevel,
+    levels,
+    resumeRun,
+    settings: sanitizeSettings(raw.settings),
+  };
+}
+
 export class SaveManager {
   constructor(storageKey = SAVE_STORAGE_KEY, storage = null) {
     this.storageKey = storageKey;
@@ -62,15 +143,7 @@ export class SaveManager {
   }
 
   _cloneMemoryFallback() {
-    return {
-      ...createDefaultSaveData(),
-      ...this.memoryFallback,
-      levels:
-        this.memoryFallback.levels && typeof this.memoryFallback.levels === 'object'
-          ? { ...this.memoryFallback.levels }
-          : {},
-      settings: sanitizeSettings(this.memoryFallback.settings),
-    };
+    return sanitizeSaveData(this.memoryFallback);
   }
 
   _getStorage() {
@@ -88,7 +161,6 @@ export class SaveManager {
   }
 
   load() {
-    const defaults = createDefaultSaveData();
     if (this.preferMemoryFallback) {
       return this._cloneMemoryFallback();
     }
@@ -96,7 +168,8 @@ export class SaveManager {
     const store = this._getStorage();
     if (!store) {
       this.storageAvailable = false;
-      return this._cloneMemoryFallback();
+      this.preferMemoryFallback = true;
+      return this.hasMemoryState ? this._cloneMemoryFallback() : createDefaultSaveData();
     }
 
     let raw = null;
@@ -105,40 +178,30 @@ export class SaveManager {
       this.storageAvailable = true;
     } catch {
       this.storageAvailable = false;
-      return this.hasMemoryState ? this._cloneMemoryFallback() : defaults;
+      this.preferMemoryFallback = true;
+      return this.hasMemoryState ? this._cloneMemoryFallback() : createDefaultSaveData();
+    }
+
+    if (raw === null || raw === '') {
+      return this.hasMemoryState ? this._cloneMemoryFallback() : createDefaultSaveData();
     }
 
     try {
-      if (!raw) {
-        return this.hasMemoryState ? this._cloneMemoryFallback() : defaults;
-      }
-      const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) {
-        return this.hasMemoryState ? this._cloneMemoryFallback() : defaults;
-      }
-      const loaded = {
-        ...defaults,
-        highestUnlockedLevel:
-          typeof parsed.highestUnlockedLevel === 'number' ? parsed.highestUnlockedLevel : 1,
-        levels: parsed.levels && typeof parsed.levels === 'object' ? parsed.levels : {},
-        resumeRun: parsed.resumeRun ?? null,
-        settings: sanitizeSettings(parsed.settings),
-      };
+      const loaded = sanitizeSaveData(JSON.parse(raw));
       this.memoryFallback = loaded;
       this.hasMemoryState = true;
       return this._cloneMemoryFallback();
     } catch {
-      return this.hasMemoryState ? this._cloneMemoryFallback() : defaults;
+      return this.hasMemoryState ? this._cloneMemoryFallback() : createDefaultSaveData();
     }
   }
 
   save(data) {
-    const normalized = {
+    const normalized = sanitizeSaveData({
       ...createDefaultSaveData(),
       ...data,
       version: 1,
-      settings: sanitizeSettings(data?.settings),
-    };
+    });
     this.memoryFallback = normalized;
     this.hasMemoryState = true;
 

@@ -1,7 +1,6 @@
 /**
- * Application entry point for Mycelium Periscope.
- * Phase 12: Hydrates Level 1 (The Fungal Entrance) directly from level data, removing
- * temporary sandbox fixtures and adding level intro and Exit Portal completion feedback.
+ * Application entry point for Mycelium Periscope: validated chamber hydration,
+ * keyboard-only campaign progression, and persistent run state.
  */
 
 import { AudioEngine } from './audio/audioEngine.js';
@@ -37,10 +36,16 @@ import {
 import { createReceptor, updateReceptors } from './entities/receptor.js';
 import { createSentry, updateSentries } from './entities/sentry.js';
 import { createSporeTrap, updateSporeTraps } from './entities/sporeTrap.js';
-import { getLevelById } from './levels/index.js';
 import { Renderer } from './render/renderer.js';
 import { createEmpState, updateEmpSystem } from './systems/emp.js';
 import { computeOpticalBeams } from './systems/optics.js';
+import {
+  getTotalLevels,
+  loadLevelDescriptor,
+  recordLevelCompletion,
+  sanitizeResumeRun,
+  saveResumeProgress,
+} from './systems/progression.js';
 import { SaveManager } from './systems/saveManager.js';
 import { createStealthState, updateStealthSystem } from './systems/stealth.js';
 import { renderHud } from './ui/hud.js';
@@ -52,15 +57,19 @@ const ZERO_MOVE_VECTOR = Object.freeze({ x: 0, y: 0 });
 const INTRO_BANNER_DURATION = 4.2;
 
 function hydrateChamberWorld(level) {
-  const layout = Array.isArray(level?.layout) ? level.layout : [];
-  const rawEmitters = Array.isArray(level?.emitters) ? level.emitters : [];
-  const rawPrisms = Array.isArray(level?.prisms) ? level.prisms : [];
-  const rawReceptors = Array.isArray(level?.receptors) ? level.receptors : [];
-  const rawBridges = Array.isArray(level?.bridges) ? level.bridges : [];
-  const rawSentries = Array.isArray(level?.sentries) ? level.sentries : [];
-  const rawEmpPylons = Array.isArray(level?.empPylons) ? level.empPylons : [];
-  const rawSporeTraps = Array.isArray(level?.sporeTraps) ? level.sporeTraps : [];
-  const rawPortal = level?.exitPortal ?? { col: 27, row: 9, requiredReceptors: [] };
+  const descriptor = loadLevelDescriptor(level?.id);
+  if (!descriptor) {
+    throw new Error(`Cannot hydrate unknown level ${String(level?.id)}.`);
+  }
+  const layout = descriptor.layout;
+  const rawEmitters = Array.isArray(descriptor.emitters) ? descriptor.emitters : [];
+  const rawPrisms = Array.isArray(descriptor.prisms) ? descriptor.prisms : [];
+  const rawReceptors = Array.isArray(descriptor.receptors) ? descriptor.receptors : [];
+  const rawBridges = Array.isArray(descriptor.bridges) ? descriptor.bridges : [];
+  const rawSentries = Array.isArray(descriptor.sentries) ? descriptor.sentries : [];
+  const rawEmpPylons = Array.isArray(descriptor.empPylons) ? descriptor.empPylons : [];
+  const rawSporeTraps = Array.isArray(descriptor.sporeTraps) ? descriptor.sporeTraps : [];
+  const rawPortal = descriptor.exitPortal ?? { col: 27, row: 9, requiredReceptors: [] };
 
   return {
     tilemap: new Tilemap(layout),
@@ -109,7 +118,7 @@ function renderFatalError(ctx, message) {
 
 function registerApplicationStates(
   stateMachine,
-  { menuManager, input, player, camera, renderer, worldState, audioEngine, sfx, announce }
+  { menuManager, input, player, camera, renderer, worldState, audioEngine, sfx, saveManager, announce }
 ) {
   // Zero-allocation input proxy while player holds Tab/C to peek behind cover.
   const peekAnchorInput = {
@@ -118,7 +127,11 @@ function registerApplicationStates(
     getMoveVector: () => ZERO_MOVE_VECTOR,
   };
 
-  let clearedChamberInfo = { levelId: 1, levelName: 'The Fungal Entrance' };
+  let clearedChamberInfo = {
+    levelId: 1,
+    levelName: 'The Fungal Entrance',
+    nextLevelId: 2,
+  };
   let failInfo = {
     levelId: 1,
     levelName: 'The Fungal Entrance',
@@ -140,6 +153,75 @@ function registerApplicationStates(
   stateMachine.register(GAME_STATES.TITLE, menuStateHandler);
   stateMachine.register(GAME_STATES.LEVEL_SELECT, menuStateHandler);
 
+  const initializeChamber = (level, { checkpoint = null, elapsedSec = 0 } = {}) => {
+    const hydrated = hydrateChamberWorld(level);
+    worldState.level = level;
+    worldState.tilemap = hydrated.tilemap;
+    worldState.emitters = hydrated.emitters;
+    worldState.prisms = hydrated.prisms;
+    worldState.receptors = hydrated.receptors;
+    worldState.bridges = hydrated.bridges;
+    worldState.sentries = hydrated.sentries;
+    worldState.empPylons = hydrated.empPylons;
+    worldState.sporeTraps = hydrated.sporeTraps;
+    worldState.exitPortal = hydrated.exitPortal;
+    worldState.stealth = createStealthState(level);
+    worldState.emp = createEmpState(level);
+    worldState.activeCheckpoint = checkpoint;
+    worldState.runElapsedSec = elapsedSec;
+    worldState.runSaveTimer = 0;
+    worldState.beamsDirty = false;
+    worldState.introTimer = INTRO_BANNER_DURATION;
+
+    if (checkpoint) {
+      player.spawn({ col: checkpoint.col, row: checkpoint.row, facing: 0 });
+      player.activeCheckpointId = checkpoint.id;
+      for (const recId of checkpoint.latchedReceptors ?? []) {
+        const receptor = hydrated.receptors.find((candidate) => candidate.id === recId);
+        if (receptor?.latched) {
+          receptor.latchedLocked = true;
+          receptor.charge = 1;
+          receptor.active = true;
+        }
+      }
+      updateHyphaeNetwork(hydrated.bridges, hydrated.receptors, player, 1.0, hydrated.tilemap.tileSize);
+      updateExitPortal(hydrated.exitPortal, hydrated.receptors, 1.0);
+    } else {
+      player.spawnFromLevel(level);
+    }
+
+    worldState.beams = computeOpticalBeams(worldState);
+    const settled = hydrated.tilemap.resolveCircleCollisions(
+      player.x,
+      player.y,
+      player.radius,
+      hydrated.bridges
+    );
+    player.x = settled.x;
+    player.y = settled.y;
+
+    updateSentries(hydrated.sentries, 0.001, {
+      tilemap: hydrated.tilemap,
+      target: player,
+    });
+
+    camera.reset();
+    camera.snapTo(player, hydrated.tilemap.width, hydrated.tilemap.height);
+    renderer.onLevelLoaded(level, hydrated.tilemap);
+  };
+
+  const persistCurrentRun = () => {
+    if (!worldState.level) {
+      return;
+    }
+    saveResumeProgress(
+      saveManager,
+      worldState.level.id,
+      worldState.activeCheckpoint,
+      worldState.runElapsedSec
+    );
+  };
+
   stateMachine.register(GAME_STATES.PLAYING, {
     enter: (prevState, payload) => {
       input.clear();
@@ -154,72 +236,33 @@ function registerApplicationStates(
 
       if (prevState !== GAME_STATES.PAUSED) {
         const requestedId = payload?.levelId ?? 1;
-        const level = getLevelById(requestedId) ?? getLevelById(1);
+        const level = loadLevelDescriptor(requestedId) ?? loadLevelDescriptor(1);
         const keepCheckpoint =
           prevState === GAME_STATES.FAIL &&
           worldState.activeCheckpoint?.levelId === level.id;
-        if (!keepCheckpoint) {
-          worldState.activeCheckpoint = null;
-        }
-
-        const hydrated = hydrateChamberWorld(level);
-
-        worldState.level = level;
-        worldState.tilemap = hydrated.tilemap;
-        worldState.emitters = hydrated.emitters;
-        worldState.prisms = hydrated.prisms;
-        worldState.receptors = hydrated.receptors;
-        worldState.bridges = hydrated.bridges;
-        worldState.sentries = hydrated.sentries;
-        worldState.empPylons = hydrated.empPylons;
-        worldState.sporeTraps = hydrated.sporeTraps;
-        worldState.exitPortal = hydrated.exitPortal;
-        worldState.stealth = createStealthState(level);
-        worldState.emp = createEmpState(level);
-        worldState.beamsDirty = false;
-        worldState.introTimer = INTRO_BANNER_DURATION;
-
-        if (keepCheckpoint) {
-          const cp = worldState.activeCheckpoint;
-          player.spawn({ col: cp.col, row: cp.row, facing: 0 });
-          player.activeCheckpointId = cp.id;
-          if (Array.isArray(cp.latchedReceptors)) {
-            for (let i = 0; i < cp.latchedReceptors.length; i += 1) {
-              const recId = cp.latchedReceptors[i];
-              for (let j = 0; j < hydrated.receptors.length; j += 1) {
-                const rec = hydrated.receptors[j];
-                if (rec.id === recId && rec.latched) {
-                  rec.latchedLocked = true;
-                  rec.charge = 1;
-                  rec.active = true;
-                }
-              }
-            }
+        const resumeData = payload?.resumeRun
+          ? sanitizeResumeRun(payload.resumeRun, saveManager.load().highestUnlockedLevel)
+          : null;
+        const resumeRun = resumeData?.levelId === level.id ? resumeData : null;
+        let checkpoint = keepCheckpoint ? worldState.activeCheckpoint : null;
+        if (resumeRun?.checkpointId) {
+          const descriptor = level.checkpoints?.find((candidate) => candidate.id === resumeRun.checkpointId);
+          if (descriptor) {
+            checkpoint = {
+              levelId: level.id,
+              ...descriptor,
+              latchedReceptors: resumeRun.latchedReceptorIds,
+            };
           }
-          updateHyphaeNetwork(hydrated.bridges, hydrated.receptors, player, 1.0, hydrated.tilemap.tileSize);
-          updateExitPortal(hydrated.exitPortal, hydrated.receptors, 1.0);
-        } else {
-          player.spawnFromLevel(level);
         }
 
-        worldState.beams = computeOpticalBeams(worldState);
-        const settled = hydrated.tilemap.resolveCircleCollisions(
-          player.x,
-          player.y,
-          player.radius,
-          hydrated.bridges
-        );
-        player.x = settled.x;
-        player.y = settled.y;
-
-        updateSentries(hydrated.sentries, 0.001, {
-          tilemap: hydrated.tilemap,
-          target: player,
+        initializeChamber(level, {
+          checkpoint,
+          elapsedSec: keepCheckpoint
+            ? worldState.runElapsedSec
+            : resumeRun?.elapsedSec ?? 0,
         });
-
-        camera.reset();
-        camera.snapTo(player, hydrated.tilemap.width, hydrated.tilemap.height);
-        renderer.onLevelLoaded(level, hydrated.tilemap);
+        persistCurrentRun();
       }
     },
     exit: () => {
@@ -232,9 +275,22 @@ function registerApplicationStates(
       if (input.wasPressed('MUTE')) {
         audioEngine.toggleMute();
       }
+      if (input.wasPressed('RESTART')) {
+        const level = worldState.level ?? loadLevelDescriptor(1);
+        initializeChamber(level);
+        persistCurrentRun();
+        return;
+      }
       if (input.wasPressed('PAUSE')) {
+        persistCurrentRun();
         stateMachine.transition(GAME_STATES.PAUSED);
         return;
+      }
+      worldState.runElapsedSec += dt;
+      worldState.runSaveTimer += dt;
+      if (worldState.runSaveTimer >= 5) {
+        worldState.runSaveTimer %= 5;
+        persistCurrentRun();
       }
 
       if (worldState.introTimer > 0) {
@@ -343,6 +399,7 @@ function registerApplicationStates(
               latchedReceptors: latchedIds,
             };
             player.activeCheckpointId = cp.id;
+            persistCurrentRun();
             announce(`Checkpoint ${cp.id} activated.`);
           }
         }
@@ -414,11 +471,44 @@ function registerApplicationStates(
   stateMachine.register(GAME_STATES.CHAMBER_CLEAR, {
     enter: (_prev, payload) => {
       input.clear();
+      const requestedId = payload?.levelId ?? worldState.level?.id ?? 1;
+      const level = loadLevelDescriptor(requestedId) ?? loadLevelDescriptor(1);
+      recordLevelCompletion(saveManager, level.id, worldState.runElapsedSec);
       clearedChamberInfo = {
-        levelId: payload?.levelId ?? worldState.level?.id ?? 1,
-        levelName: payload?.levelName ?? worldState.level?.name ?? 'The Fungal Entrance',
+        levelId: level.id,
+        levelName: level.name,
+        nextLevelId: level.id < getTotalLevels() ? level.id + 1 : null,
       };
     },
+    exit: () => input.clear(),
+    update: () => {
+      if (input.wasPressed('CONFIRM')) {
+        if (clearedChamberInfo.nextLevelId) {
+          stateMachine.transition(GAME_STATES.PLAYING, {
+            levelId: clearedChamberInfo.nextLevelId,
+          });
+        } else {
+          stateMachine.transition(GAME_STATES.WIN);
+        }
+      } else if (input.wasPressed('PAUSE')) {
+        stateMachine.transition(GAME_STATES.TITLE);
+      }
+    },
+    render: (ctx) =>
+      renderPlaceholderOverlay(
+        ctx,
+        `CHAMBER 0${clearedChamberInfo.levelId} CLEARED`,
+        clearedChamberInfo.nextLevelId
+          ? `${clearedChamberInfo.levelName} complete! Chamber 0${clearedChamberInfo.nextLevelId} unlocked.`
+          : `${clearedChamberInfo.levelName} complete! The campaign is complete.`,
+        clearedChamberInfo.nextLevelId
+          ? '[Enter / Space] Continue   •   [Esc / P] Return to Title'
+          : '[Enter / Space] Victory   •   [Esc / P] Return to Title'
+      ),
+  });
+
+  stateMachine.register(GAME_STATES.WIN, {
+    enter: () => input.clear(),
     exit: () => input.clear(),
     update: () => {
       if (input.wasPressed('CONFIRM') || input.wasPressed('PAUSE')) {
@@ -428,22 +518,10 @@ function registerApplicationStates(
     render: (ctx) =>
       renderPlaceholderOverlay(
         ctx,
-        `CHAMBER 0${clearedChamberInfo.levelId} CLEARED`,
-        `${clearedChamberInfo.levelName} complete! Deeper chambers unlock in upcoming phases.`,
+        'MYCELIUM CORE RESTORED',
+        'All six chambers complete. Campaign progress saved.',
         '[Enter / Space / Esc] Return to Title'
       ),
-  });
-
-  const makeEndPlaceholder = (title, subtitle) => ({
-    enter: () => input.clear(),
-    exit: () => input.clear(),
-    update: () => {
-      if (input.wasPressed('CONFIRM') || input.wasPressed('PAUSE')) {
-        stateMachine.transition(GAME_STATES.TITLE);
-      }
-    },
-    render: (ctx) =>
-      renderPlaceholderOverlay(ctx, title, subtitle, '[Enter / Space / Esc] Return to Title'),
   });
 
   stateMachine.register(GAME_STATES.FAIL, {
@@ -457,6 +535,7 @@ function registerApplicationStates(
         levelName: payload?.levelName ?? worldState.level?.name ?? 'The Fungal Entrance',
         reason: payload?.reason || 'Spotted and intercepted by a Spore-Watcher Sentry.',
       };
+      persistCurrentRun();
       announce(
         `Scout compromised in ${failInfo.levelName}. ${failInfo.reason} Press R, Enter, or Space to retry, or Escape to return to title.`
       );
@@ -512,10 +591,6 @@ function registerApplicationStates(
       ctx.restore();
     },
   });
-  stateMachine.register(
-    GAME_STATES.WIN,
-    makeEndPlaceholder('MYCELIUM CORE RESTORED', 'Campaign finale unlocks after Level 6 completion.')
-  );
 }
 
 export function createApplication({ canvas, a11yStatus = null } = {}) {
@@ -539,7 +614,7 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
   const camera = new Camera({ width: CANVAS_WIDTH, height: CANVAS_HEIGHT });
   const renderer = new Renderer(canvas);
 
-  const initialLevel = getLevelById(1);
+  const initialLevel = loadLevelDescriptor(1);
   const initialWorld = hydrateChamberWorld(initialLevel);
 
   const worldState = {
@@ -556,6 +631,8 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     stealth: createStealthState(initialLevel),
     emp: createEmpState(initialLevel),
     activeCheckpoint: null,
+    runElapsedSec: 0,
+    runSaveTimer: 0,
     beams: [],
     beamsDirty: true,
     introTimer: INTRO_BANNER_DURATION,
@@ -602,8 +679,8 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
         stateMachine.transition(GAME_STATES.TITLE);
       }
     },
-    onEnterChamber: (levelId) => {
-      stateMachine.transition(GAME_STATES.PLAYING, { levelId });
+    onEnterChamber: (levelId, resumeRun = null) => {
+      stateMachine.transition(GAME_STATES.PLAYING, { levelId, resumeRun });
     },
   });
 
@@ -622,6 +699,7 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     worldState,
     audioEngine,
     sfx,
+    saveManager,
     announce,
   });
 

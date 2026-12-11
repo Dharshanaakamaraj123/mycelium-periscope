@@ -24,6 +24,12 @@ export const TITLE_OPTIONS = Object.freeze([
   { id: 'settings', label: 'Settings', hint: 'Adjust audio volumes & screen shake' },
 ]);
 
+const CONTINUE_OPTION = Object.freeze({
+  id: 'continue',
+  label: 'Continue Game',
+  hint: 'Resume your saved chamber progress',
+});
+
 const LEVEL_SUBTITLES = Object.freeze({
   1: 'Shallow threshold · Basic prisms & stealth',
   2: 'Chasm walkways · Beam splitters & bridges',
@@ -89,15 +95,17 @@ export class MenuManager {
     this.settingsIndex = 0;
     this.previewIndex = 0;
 
-    // Phase 4 representation of future locked-level progression without gameplay progression.
     this.unlockedLevelCap = 1;
     this.previewLevelId = 1;
+    this.previewResumeRun = null;
+    this.resumeRun = null;
 
     this.statusMessage = '';
     this.statusTimer = 0;
     this.storagePersisted = true;
 
     this.settings = this._loadInitialSettings();
+    this._refreshProgress();
   }
 
   _loadInitialSettings() {
@@ -117,6 +125,26 @@ export class MenuManager {
       const result = this.saveManager.saveSettings(merged);
       this.storagePersisted = Boolean(result?.persisted);
     }
+    this._refreshProgress();
+  }
+
+  _refreshProgress() {
+    if (!this.saveManager || typeof this.saveManager.load !== 'function') {
+      this.unlockedLevelCap = 1;
+      this.resumeRun = null;
+      return;
+    }
+    const data = this.saveManager.load();
+    this.unlockedLevelCap = Math.max(1, Math.min(LEVELS.length, data.highestUnlockedLevel || 1));
+    this.resumeRun = data.resumeRun ?? null;
+    const titleOptions = this._getTitleOptions();
+    if (this.titleIndex >= titleOptions.length) {
+      this.titleIndex = 0;
+    }
+  }
+
+  _getTitleOptions() {
+    return this.resumeRun ? [CONTINUE_OPTION, ...TITLE_OPTIONS] : TITLE_OPTIONS;
   }
 
   _announce(text) {
@@ -150,6 +178,7 @@ export class MenuManager {
     if (nextScreen === this.currentScreen) {
       return;
     }
+    this._refreshProgress();
     this.previousScreen = this.currentScreen;
     this.currentScreen = nextScreen;
     this.transitionProgress = 0;
@@ -169,6 +198,7 @@ export class MenuManager {
     if (!Object.values(MENU_SCREENS).includes(screen)) {
       return false;
     }
+    this._refreshProgress();
     this.currentScreen = screen;
     this.previousScreen = null;
     this.transitionProgress = 1;
@@ -185,7 +215,7 @@ export class MenuManager {
 
   _announceCurrentFocus() {
     if (this.currentScreen === MENU_SCREENS.TITLE) {
-      const item = TITLE_OPTIONS[this.titleIndex];
+      const item = this._getTitleOptions()[this.titleIndex];
       this._announce(`Title menu. ${item.label}. ${item.hint}`);
     } else if (this.currentScreen === MENU_SCREENS.LEVEL_SELECT) {
       if (this.levelIndex === LEVELS.length) {
@@ -208,18 +238,23 @@ export class MenuManager {
       this._announce(`Settings. ${labels[this.settingsIndex]}`);
     } else if (this.currentScreen === MENU_SCREENS.CHAMBER_PREVIEW) {
       const lvl = getLevelById(this.previewLevelId) ?? LEVELS[0];
-      this._announce(`Chamber ${lvl.id}: ${lvl.name} briefing. Press Escape or Enter to return.`);
+      const action = this.previewIndex === 0
+        ? this.previewResumeRun
+          ? 'Press Enter to continue the saved run.'
+          : 'Press Enter to enter the chamber.'
+        : 'Press Enter or Escape to return to the menu.';
+      this._announce(`Chamber ${lvl.id}: ${lvl.name} briefing. ${action}`);
     }
   }
 
   isLevelUnlocked(levelId) {
     const level = getLevelById(levelId);
-    return level?.status === 'playable' || levelId <= this.unlockedLevelCap;
+    return Boolean(level && levelId <= this.unlockedLevelCap);
   }
 
   getActiveOptionsCount() {
     if (this.currentScreen === MENU_SCREENS.TITLE) {
-      return TITLE_OPTIONS.length;
+      return this._getTitleOptions().length;
     }
     if (this.currentScreen === MENU_SCREENS.LEVEL_SELECT) {
       return LEVELS.length + 1; // 6 levels + Back to Title
@@ -283,25 +318,31 @@ export class MenuManager {
           this.previousScreen === MENU_SCREENS.LEVEL_SELECT
             ? MENU_SCREENS.LEVEL_SELECT
             : MENU_SCREENS.TITLE;
+        this.previewResumeRun = null;
         this._navigateTo(returnTarget);
         return true;
       }
       if (this.onEnterChamber && (isUp || isDown || isLeft || isRight)) {
         this.previewIndex = this.previewIndex === 0 ? 1 : 0;
         this.selectedIndex = this.previewIndex;
-        const label = this.previewIndex === 0 ? 'Enter Chamber' : 'Return to Menu';
+        const label = this.previewIndex === 0
+          ? this.previewResumeRun
+            ? 'Continue Saved Run'
+            : 'Enter Chamber'
+          : 'Return to Menu';
         this._announce(`Chamber briefing. ${label}.`);
         return true;
       }
       if (isConfirm) {
         if (this.onEnterChamber && this.previewIndex === 0) {
-          this.onEnterChamber(this.previewLevelId);
+          this.onEnterChamber(this.previewLevelId, this.previewResumeRun);
           return true;
         }
         const returnTarget =
           this.previousScreen === MENU_SCREENS.LEVEL_SELECT
             ? MENU_SCREENS.LEVEL_SELECT
             : MENU_SCREENS.TITLE;
+        this.previewResumeRun = null;
         this._navigateTo(returnTarget);
       }
       return true;
@@ -310,7 +351,8 @@ export class MenuManager {
   }
 
   _handleTitleInput({ isUp, isDown, isConfirm }) {
-    const count = TITLE_OPTIONS.length;
+    const options = this._getTitleOptions();
+    const count = options.length;
     if (isUp) {
       this.titleIndex = (this.titleIndex - 1 + count) % count;
       this.selectedIndex = this.titleIndex;
@@ -324,8 +366,13 @@ export class MenuManager {
       return true;
     }
     if (isConfirm) {
-      const choice = TITLE_OPTIONS[this.titleIndex].id;
-      if (choice === 'start') {
+      const choice = options[this.titleIndex].id;
+      if (choice === 'continue') {
+        this.previewResumeRun = this.resumeRun;
+        this.previewLevelId = this.resumeRun.levelId;
+        this._navigateTo(MENU_SCREENS.CHAMBER_PREVIEW);
+      } else if (choice === 'start') {
+        this.previewResumeRun = null;
         this.previewLevelId = 1;
         this._navigateTo(MENU_SCREENS.CHAMBER_PREVIEW);
       } else if (choice === 'levelSelect') {
@@ -389,6 +436,7 @@ export class MenuManager {
       }
       const lvl = LEVELS[this.levelIndex];
       if (this.isLevelUnlocked(lvl.id)) {
+        this.previewResumeRun = null;
         this.previewLevelId = lvl.id;
         this._navigateTo(MENU_SCREENS.CHAMBER_PREVIEW);
       } else {
@@ -501,6 +549,7 @@ export class MenuManager {
   _renderTitleScreen(ctx) {
     const cx = CANVAS_WIDTH / 2;
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 2.4);
+    const options = this._getTitleOptions();
 
     // Periscope crest icon
     ctx.save();
@@ -546,12 +595,13 @@ export class MenuManager {
     ctx.fillText('SUBTERRANEAN STEALTH & OPTICAL PUZZLE ADVENTURE', cx, 230);
 
     // Menu options
-    const startY = 278;
-    const rowH = 52;
+    const compact = options.length > TITLE_OPTIONS.length;
+    const startY = compact ? 254 : 278;
+    const rowH = compact ? 45 : 52;
     const boxW = 340;
-    const boxH = 42;
+    const boxH = compact ? 38 : 42;
 
-    TITLE_OPTIONS.forEach((opt, idx) => {
+    options.forEach((opt, idx) => {
       const y = startY + idx * rowH;
       const isSelected = idx === this.titleIndex;
       const x = cx - boxW / 2;
@@ -583,11 +633,11 @@ export class MenuManager {
     });
 
     // Selected option description + keyboard bar
-    const activeOpt = TITLE_OPTIONS[this.titleIndex];
+    const activeOpt = options[this.titleIndex];
     ctx.textAlign = 'center';
     ctx.fillStyle = '#3be8d0';
     ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(activeOpt.hint, cx, 506);
+    ctx.fillText(activeOpt.hint, cx, compact ? 490 : 506);
 
     this._renderFooterHint(ctx, '[W/S or ↑/↓] Navigate   •   [Enter / Space] Select   •   Keyboard-Only');
   }
@@ -856,7 +906,11 @@ export class MenuManager {
   _renderChamberPreviewScreen(ctx) {
     const cx = CANVAS_WIDTH / 2;
     const lvl = getLevelById(this.previewLevelId) ?? LEVELS[0];
-    this._renderHeader(ctx, `CHAMBER 0${lvl.id}: ${lvl.name.toUpperCase()}`, 'Chamber Briefing Ready');
+    this._renderHeader(
+      ctx,
+      `CHAMBER 0${lvl.id}: ${lvl.name.toUpperCase()}`,
+      this.previewResumeRun ? 'Saved Run Ready' : 'Chamber Briefing Ready'
+    );
 
     const cardW = 620;
     const cardH = 230;
@@ -896,7 +950,15 @@ export class MenuManager {
     ctx.restore();
 
     if (this.onEnterChamber) {
-      this._renderButton(ctx, cx - 135, 422, 240, 40, 'Enter Chamber', this.previewIndex === 0);
+      this._renderButton(
+        ctx,
+        cx - 135,
+        422,
+        240,
+        40,
+        this.previewResumeRun ? 'Continue Run' : 'Enter Chamber',
+        this.previewIndex === 0
+      );
       this._renderButton(ctx, cx + 135, 422, 240, 40, 'Return to Menu', this.previewIndex === 1);
       this._renderFooterHint(ctx, '[←/→ or ↑/↓] Choose   •   [Enter / Space] Confirm   •   [Esc] Back');
     } else {
