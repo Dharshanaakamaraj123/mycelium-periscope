@@ -165,7 +165,7 @@ This roadmap defines the **exact 30 development phases** for **Mycelium Periscop
 
 ### Phase 25: UI, HUD and Accessibility
 - **Goal:** Implement the in-game HUD (level name, seal indicators, detection gauge, EMP countdown, contextual `[Q/E]` prompts) alongside High-Contrast (`H`), colorblind beam symbols, and Reduced Motion toggles.
-- **Deliverables:** `src/ui/hud.js`, `src/systems/accessibility.js`.
+- **Deliverables:** `src/ui/hud.js`, `src/ui/menus.js`, `src/ui/menuAtmosphere.js`, `src/systems/accessibility.js`, and `src/main.js`.
 - **Verification:** HUD never obscures puzzles, and every accessibility option updates visuals immediately and persists in storage.
 
 ### Phase 26: Game Balance and Difficulty

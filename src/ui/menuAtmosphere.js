@@ -34,8 +34,11 @@ export class MenuAtmosphere {
     this.spores = Array.from({ length: SPORE_COUNT }, (_, i) => createSpore(i + 1));
   }
 
-  update(dt) {
+  update(dt, reducedMotion = false) {
     const safeDt = Math.min(Math.max(dt, 0), 0.1);
+    if (reducedMotion) {
+      return;
+    }
     this.time += safeDt;
 
     for (const spore of this.spores) {

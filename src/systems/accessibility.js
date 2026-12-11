@@ -1,17 +1,31 @@
 /**
- * Accessibility state manager: High-Contrast (H), Colorblind Beam Symbols, Reduced Motion.
- * Tier 1 module — full implementation scheduled for Phase 25.
+ * Runtime accessibility preferences mirrored from the versioned save settings.
  */
 
 export class AccessibilityState {
-  constructor() {
-    this.highContrast = false;
-    this.colorblindSymbols = true;
-    this.reducedMotion = false;
+  constructor(settings = {}) {
+    this.apply(settings);
+  }
+
+  apply(settings = {}) {
+    this.highContrast = settings.highContrast === true;
+    this.colorblindSymbols = settings.colorblindSymbols !== false;
+    this.reducedMotion = settings.reducedMotion === true;
+    return this;
   }
 
   toggleHighContrast() {
     this.highContrast = !this.highContrast;
     return this.highContrast;
+  }
+
+  toggleColorblindSymbols() {
+    this.colorblindSymbols = !this.colorblindSymbols;
+    return this.colorblindSymbols;
+  }
+
+  toggleReducedMotion() {
+    this.reducedMotion = !this.reducedMotion;
+    return this.reducedMotion;
   }
 }

@@ -357,7 +357,7 @@ function registerApplicationStates(
         }
       }
       if (emp?.justActivated || (emp?.justDischargedPylons ?? 0) > 0) {
-        if (menuManager.settings.screenShake) {
+        if (menuManager.settings.screenShake && !menuManager.settings.reducedMotion) {
           camera.addShake(emp?.justActivated ? 0.28 : 0.22);
         }
       }
@@ -396,7 +396,7 @@ function registerApplicationStates(
         }
         if (trap.justErupted) {
           frameEvents.push({ type: 'sporeEruption', x: trap.x });
-          if (menuManager.settings.screenShake) {
+          if (menuManager.settings.screenShake && !menuManager.settings.reducedMotion) {
             camera.addShake(0.18);
           }
         }
@@ -413,7 +413,7 @@ function registerApplicationStates(
       if (stealth?.captured) {
         frameEvents.push({ type: 'capture', x: player.x });
         sfx.processEvents(frameEvents, worldState);
-        if (menuManager.settings.screenShake) {
+        if (menuManager.settings.screenShake && !menuManager.settings.reducedMotion) {
           camera.addShake(0.45);
         }
         stateMachine.transition(GAME_STATES.FAIL, {
@@ -476,7 +476,8 @@ function registerApplicationStates(
         worldWidth: tilemap ? tilemap.width : CANVAS_WIDTH,
         worldHeight: tilemap ? tilemap.height : CANVAS_HEIGHT,
         input,
-        screenShakeEnabled: menuManager.settings.screenShake,
+        screenShakeEnabled:
+          menuManager.settings.screenShake && !menuManager.settings.reducedMotion,
       });
 
       renderer.update(dt, menuManager.settings, bridges);
@@ -804,6 +805,10 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
       menuManager.setMuted(muted);
       sfx.processEvents([{ type: 'muteToggle' }], worldState);
       announce(muted ? 'Audio muted.' : 'Audio unmuted.');
+    }
+    if (event.code === 'KeyH' && !event.repeat) {
+      const enabled = menuManager.toggleSetting('highContrast');
+      announce(`High-Contrast Mode ${enabled ? 'enabled' : 'disabled'}.`);
     }
     stateMachine.handleKeyDown(event);
   });

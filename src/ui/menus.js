@@ -6,6 +6,7 @@
 
 import { CANVAS_HEIGHT, CANVAS_WIDTH } from '../config.js';
 import { LEVELS, getLevelById } from '../levels/index.js';
+import { AccessibilityState } from '../systems/accessibility.js';
 import { createDefaultSettings, sanitizeSettings } from '../systems/saveManager.js';
 import { MenuAtmosphere } from './menuAtmosphere.js';
 
@@ -21,7 +22,7 @@ export const TITLE_OPTIONS = Object.freeze([
   { id: 'start', label: 'Start Game', hint: 'Enter Chamber 01: The Fungal Entrance' },
   { id: 'levelSelect', label: 'Level Select', hint: 'Browse all 6 subterranean fungal chambers' },
   { id: 'howToPlay', label: 'How to Play', hint: 'Review stealth, optics & keyboard controls' },
-  { id: 'settings', label: 'Settings', hint: 'Adjust audio volumes & screen shake' },
+  { id: 'settings', label: 'Settings', hint: 'Adjust audio, gameplay & accessibility options' },
 ]);
 
 const CONTINUE_OPTION = Object.freeze({
@@ -48,7 +49,18 @@ const CONTROL_ROWS = Object.freeze([
   ['F', 'Toggle Biolume Lantern (Dim / Bright)'],
   ['Enter / Space', 'Confirm menu option'],
   ['Esc / P', 'Pause game / Return to previous menu'],
-  ['R  |  M  |  H', 'Restart | Mute audio | High-Contrast'],
+  ['R  |  M  |  H', 'Restart | Mute audio | Toggle High-Contrast'],
+]);
+
+const SETTINGS_OPTIONS = Object.freeze([
+  { key: 'masterVolume', label: 'Master Volume', type: 'slider' },
+  { key: 'sfxVolume', label: 'Sound Effects Volume', type: 'slider' },
+  { key: 'screenShake', label: 'Screen Shake', type: 'toggle' },
+  { key: 'highContrast', label: 'High-Contrast Mode', type: 'toggle' },
+  { key: 'colorblindSymbols', label: 'Colorblind Beam Symbols', type: 'toggle' },
+  { key: 'reducedMotion', label: 'Reduced Motion', type: 'toggle' },
+  { key: 'reset', label: 'Reset to Defaults', type: 'action' },
+  { key: 'back', label: 'Back to Title', type: 'action' },
 ]);
 
 const TRANSITION_DURATION = 0.22;
@@ -107,6 +119,7 @@ export class MenuManager {
     this.storagePersisted = true;
 
     this.settings = this._loadInitialSettings();
+    this.accessibility = new AccessibilityState(this.settings);
     this._refreshProgress();
   }
 
@@ -123,6 +136,7 @@ export class MenuManager {
   _persistSettings(partial) {
     const merged = sanitizeSettings({ ...this.settings, ...partial });
     this.settings = merged;
+    this.accessibility.apply(merged);
     if (this.saveManager && typeof this.saveManager.saveSettings === 'function') {
       const result = this.saveManager.saveSettings(merged);
       this.storagePersisted = Boolean(result?.persisted);
@@ -135,6 +149,23 @@ export class MenuManager {
 
   setMuted(muted) {
     this._persistSettings({ muted: Boolean(muted) });
+  }
+
+  toggleSetting(key) {
+    let value;
+    if (key === 'screenShake') {
+      value = !this.settings.screenShake;
+    } else if (key === 'highContrast') {
+      value = this.accessibility.toggleHighContrast();
+    } else if (key === 'colorblindSymbols') {
+      value = this.accessibility.toggleColorblindSymbols();
+    } else if (key === 'reducedMotion') {
+      value = this.accessibility.toggleReducedMotion();
+    } else {
+      throw new RangeError(`Unsupported toggle setting: ${String(key)}.`);
+    }
+    this._persistSettings({ [key]: value });
+    return value;
   }
 
   _refreshProgress() {
@@ -237,14 +268,17 @@ export class MenuManager {
     } else if (this.currentScreen === MENU_SCREENS.HOW_TO_PLAY) {
       this._announce('How to Play. Keyboard controls and stealth briefing. Press Enter or Escape to go back.');
     } else if (this.currentScreen === MENU_SCREENS.SETTINGS) {
-      const labels = [
-        `Master Volume ${Math.round(this.settings.masterVolume * 100)} percent`,
-        `Sound Effects Volume ${Math.round(this.settings.sfxVolume * 100)} percent`,
-        `Screen Shake ${this.settings.screenShake ? 'On' : 'Off'}`,
-        'Reset to Defaults',
-        'Back to Title',
-      ];
-      this._announce(`Settings. ${labels[this.settingsIndex]}`);
+      const option = SETTINGS_OPTIONS[this.settingsIndex];
+      let value = '';
+      if (option.type === 'slider') {
+        value = `${Math.round(this.settings[option.key] * 100)} percent`;
+      } else if (option.type === 'toggle') {
+        value = this.settings[option.key] ? 'On' : 'Off';
+        if (option.key === 'screenShake' && this.settings.reducedMotion) {
+          value += ', suppressed by Reduced Motion';
+        }
+      }
+      this._announce(`Settings. ${option.label}${value ? `. ${value}` : ''}.`);
     } else if (this.currentScreen === MENU_SCREENS.CHAMBER_PREVIEW) {
       const lvl = getLevelById(this.previewLevelId) ?? LEVELS[0];
       const action = this.previewIndex === 0
@@ -269,7 +303,7 @@ export class MenuManager {
       return LEVELS.length + 1; // 6 levels + Back to Title
     }
     if (this.currentScreen === MENU_SCREENS.SETTINGS) {
-      return 5;
+      return SETTINGS_OPTIONS.length;
     }
     return 1;
   }
@@ -458,7 +492,7 @@ export class MenuManager {
   }
 
   _handleSettingsInput({ isUp, isDown, isLeft, isRight, isConfirm, isBack }) {
-    const count = 5;
+    const count = SETTINGS_OPTIONS.length;
     if (isBack) {
       this._navigateTo(MENU_SCREENS.TITLE);
       return true;
@@ -476,29 +510,24 @@ export class MenuManager {
       return true;
     }
 
-    if (this.settingsIndex === 0 && (isLeft || isRight)) {
+    const option = SETTINGS_OPTIONS[this.settingsIndex];
+    if (option.type === 'slider' && (isLeft || isRight)) {
       const delta = isRight ? 0.1 : -0.1;
-      this._persistSettings({ masterVolume: this.settings.masterVolume + delta });
+      this._persistSettings({ [option.key]: this.settings[option.key] + delta });
       this._announceCurrentFocus();
       return true;
     }
-    if (this.settingsIndex === 1 && (isLeft || isRight)) {
-      const delta = isRight ? 0.1 : -0.1;
-      this._persistSettings({ sfxVolume: this.settings.sfxVolume + delta });
+    if (option.type === 'toggle' && (isLeft || isRight || isConfirm)) {
+      this.toggleSetting(option.key);
       this._announceCurrentFocus();
       return true;
     }
-    if (this.settingsIndex === 2 && (isLeft || isRight || isConfirm)) {
-      this._persistSettings({ screenShake: !this.settings.screenShake });
-      this._announceCurrentFocus();
-      return true;
-    }
-    if (this.settingsIndex === 3 && isConfirm) {
+    if (option.key === 'reset' && isConfirm) {
       this._persistSettings(createDefaultSettings());
       this._setStatus('Settings restored to defaults.');
       return true;
     }
-    if (this.settingsIndex === 4 && isConfirm) {
+    if (option.key === 'back' && isConfirm) {
       this._navigateTo(MENU_SCREENS.TITLE);
       return true;
     }
@@ -507,10 +536,16 @@ export class MenuManager {
 
   update(dt) {
     const safeDt = Math.min(Math.max(dt, 0), 0.1);
-    this.time += safeDt;
-    this.atmosphere.update(safeDt);
+    const reducedMotion = this.accessibility.reducedMotion;
+    if (!reducedMotion) {
+      this.time += safeDt;
+    }
+    this.atmosphere.update(safeDt, reducedMotion);
 
-    if (this.transitionProgress < 1) {
+    if (reducedMotion) {
+      this.transitionProgress = 1;
+      this.previousScreen = null;
+    } else if (this.transitionProgress < 1) {
       this.transitionProgress = Math.min(1, this.transitionProgress + safeDt / TRANSITION_DURATION);
     }
 
@@ -813,62 +848,42 @@ export class MenuManager {
 
   _renderSettingsScreen(ctx) {
     const cx = CANVAS_WIDTH / 2;
-    this._renderHeader(ctx, 'SETTINGS', 'Audio & Comfort Preferences');
+    this._renderHeader(ctx, 'SETTINGS', 'Audio, Gameplay & Accessibility Preferences');
 
-    const boxW = 540;
+    const boxW = 600;
     const boxX = cx - boxW / 2;
-    const startY = 128;
-    const rowH = 58;
+    const startY = 108;
+    const rowH = 44;
+    const rowHgt = 36;
 
-    const rows = [
-      {
-        label: 'Master Volume',
-        type: 'slider',
-        value: this.settings.masterVolume,
-      },
-      {
-        label: 'Sound Effects Volume',
-        type: 'slider',
-        value: this.settings.sfxVolume,
-      },
-      {
-        label: 'Screen Shake',
-        type: 'toggle',
-        value: this.settings.screenShake,
-      },
-      {
-        label: 'Reset to Defaults',
-        type: 'action',
-      },
-      {
-        label: 'Back to Title',
-        type: 'action',
-      },
-    ];
-
-    rows.forEach((row, idx) => {
+    SETTINGS_OPTIONS.forEach((option, idx) => {
       const y = startY + idx * rowH;
       const isSelected = idx === this.settingsIndex;
+      const value = option.type === 'slider' || option.type === 'toggle'
+        ? this.settings[option.key]
+        : undefined;
 
       ctx.save();
-      drawRoundedRect(ctx, boxX, y, boxW, 46, 7);
+      drawRoundedRect(ctx, boxX, y, boxW, rowHgt, 7);
       ctx.fillStyle = isSelected ? 'rgba(20, 46, 56, 0.88)' : 'rgba(11, 18, 28, 0.78)';
       ctx.fill();
-      ctx.strokeStyle = isSelected ? '#3be8d0' : 'rgba(44, 68, 88, 0.65)';
+      ctx.strokeStyle = isSelected
+        ? this.settings.highContrast ? '#ffffff' : '#3be8d0'
+        : 'rgba(62, 88, 108, 0.8)';
       ctx.lineWidth = isSelected ? 1.8 : 1;
       ctx.stroke();
 
       ctx.textAlign = 'left';
       ctx.font = isSelected
-        ? '600 16px "Segoe UI", system-ui, sans-serif'
-        : '500 15px "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = isSelected ? '#eefcf9' : '#a8bdd0';
-      ctx.fillText(isSelected ? `› ${row.label}` : row.label, boxX + 20, y + 29);
+        ? '600 15px "Segoe UI", system-ui, sans-serif'
+        : '500 14px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = isSelected ? '#eefcf9' : '#c1d0dd';
+      ctx.fillText(isSelected ? `› ${option.label}` : option.label, boxX + 20, y + 23);
 
-      if (row.type === 'slider') {
-        const barX = boxX + 290;
-        const barY = y + 18;
-        const barW = 165;
+      if (option.type === 'slider') {
+        const barX = boxX + 330;
+        const barY = y + 13;
+        const barW = 172;
         const barH = 10;
 
         drawRoundedRect(ctx, barX, barY, barW, barH, 4);
@@ -878,23 +893,28 @@ export class MenuManager {
         ctx.lineWidth = 1;
         ctx.stroke();
 
-        const fillW = Math.round(barW * row.value);
+        const fillW = Math.round(barW * value);
         if (fillW > 0) {
           drawRoundedRect(ctx, barX, barY, fillW, barH, 4);
-          ctx.fillStyle = isSelected ? '#3be8d0' : '#2a9c8e';
+          ctx.fillStyle = isSelected ? '#3be8d0' : '#37b7a8';
           ctx.fill();
         }
 
         ctx.textAlign = 'right';
-        ctx.fillStyle = isSelected ? '#3be8d0' : '#8aa3b8';
+        ctx.fillStyle = isSelected ? '#3be8d0' : '#b8cbd9';
         ctx.font = '600 14px "Segoe UI", system-ui, sans-serif';
-        ctx.fillText(`${Math.round(row.value * 100)}%`, boxX + boxW - 20, y + 29);
-      } else if (row.type === 'toggle') {
-        const stateText = row.value ? 'ON' : 'OFF';
+        ctx.fillText(`${Math.round(value * 100)}%`, boxX + boxW - 20, y + 23);
+      } else if (option.type === 'toggle') {
+        const stateText = value ? 'ON' : 'OFF';
+        const suppressed = option.key === 'screenShake' && this.settings.reducedMotion;
         ctx.textAlign = 'right';
-        ctx.font = '600 15px "Segoe UI", system-ui, sans-serif';
-        ctx.fillStyle = row.value ? '#3be8d0' : '#f5b642';
-        ctx.fillText(`[ ${stateText} ]`, boxX + boxW - 20, y + 29);
+        ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = value ? '#69f0dc' : '#ffd178';
+        ctx.fillText(
+          suppressed ? `${stateText} · REDUCED MOTION OVERRIDE` : `[ ${stateText} ]`,
+          boxX + boxW - 20,
+          y + 23
+        );
       }
       ctx.restore();
     });
@@ -905,11 +925,14 @@ export class MenuManager {
         ? 'Preferences saved automatically to local browser storage.'
         : 'Storage restricted — preferences active for this session.';
     ctx.textAlign = 'center';
-    ctx.fillStyle = this.statusMessage ? '#3be8d0' : '#738ca1';
-    ctx.font = '400 13px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(storageNote, cx, 496);
+    ctx.fillStyle = this.statusMessage ? '#7fffee' : '#a8bdcd';
+    ctx.font = '400 12.5px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(storageNote, cx, 480, 900);
 
-    this._renderFooterHint(ctx, '[↑/↓] Select   •   [←/→ or A/D] Adjust   •   [Enter] Toggle/Confirm   •   [Esc] Back');
+    this._renderFooterHint(
+      ctx,
+      '[↑/↓ or W/S] Select   •   [←/→ or A/D] Adjust   •   [Enter / Space] Toggle   •   [Esc] Back'
+    );
   }
 
   _renderChamberPreviewScreen(ctx) {
@@ -984,7 +1007,7 @@ export class MenuManager {
     ctx.font = '700 28px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(title, cx, 58);
 
-    ctx.fillStyle = '#7f9cb0';
+    ctx.fillStyle = '#a8bdcd';
     ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(subtitle, cx, 82);
 
@@ -1025,8 +1048,8 @@ export class MenuManager {
     ctx.stroke();
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#8fa9bc';
-    ctx.font = '500 12.5px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = this.settings.highContrast ? '#ffffff' : '#c1d0dd';
+    ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(text, CANVAS_WIDTH / 2, CANVAS_HEIGHT - 12);
     ctx.restore();
   }

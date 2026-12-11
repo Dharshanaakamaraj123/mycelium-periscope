@@ -170,11 +170,11 @@
 
 ### 3.13 HUD, Menus and Accessibility
 - **`src/ui/hud.js`:** Canvas-rendered (or crisp overlay) minimal HUD showing current chamber name/number, Portal Seal pips, active Sentry detection bar, nearby EMP pulse countdown indicator, Lantern/Sneak status pills, and contextual world-space keyboard prompts (`[Q / E] Rotate`, `[Tab] Peek`, `LOCKED`).
-- **`src/ui/menus.js`:** Full keyboard-only menu controller supporting arrow/WASD focus traversal, `Enter`/`Space` activation, and `Esc`/`P` back navigation across Title, Level Select (1–6), Controls/Legend, Pause, Chamber Clear, Fail, and Victory screens.
-- **`src/systems/accessibility.js`:** Maintains runtime accessibility flags:
+- **`src/ui/menus.js`:** Full keyboard-only menu controller supporting arrow/WASD focus traversal, `Enter`/`Space` activation, and `Esc`/`P` back navigation; audio and accessibility preferences are adjustable and immediately saved from the Settings screen.
+- **`src/systems/accessibility.js`:** Maintains runtime high-contrast, colorblind-symbol, and reduced-motion flags synchronized with saved settings:
   - **High-Contrast Mode (`H`):** Enhances wall edges, chasm borders, spore trap rings, and Sentry vision cone outlines.
   - **Colorblind Pattern Mode:** Pairs beam and receptor colors with distinct geometric line styles & glyphs (`Cyan` = Solid/Circle, `Amber` = Dashed/Triangle, `Magenta` = Double/Diamond).
-  - **Reduced Motion:** Disables camera shake, softens particle drift, and replaces rapid flashes with smooth steady indicators.
+  - **Reduced Motion:** Disables camera shake and menu transitions, softens particle drift, and replaces pulsing/flashing world effects with steady indicators.
 
 ### 3.14 Save and Resume
 - **`src/systems/saveManager.js`:** Reads and writes versioned JSON under `localStorage` key `mycelium_periscope_save_v1`:

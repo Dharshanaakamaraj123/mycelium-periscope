@@ -143,7 +143,9 @@ function renderStealthMeter(ctx, worldState, accessibility = null) {
 
   // Subtle top warning banner when spotted
   if ((stealth?.activeSightings ?? 0) > 0) {
-    const pulse = 0.72 + 0.28 * Math.sin(stealth?.pulseTimer ?? 0);
+    const pulse = accessibility?.reducedMotion
+      ? 1
+      : 0.72 + 0.28 * Math.sin(stealth?.pulseTimer ?? 0);
     ctx.globalAlpha = pulse;
     ctx.textAlign = 'center';
     ctx.fillStyle = detection >= alertAt ? '#ff5a5f' : '#f5b642';
@@ -235,7 +237,7 @@ export function renderHud(ctx, worldState, accessibility = null) {
 
   // Level introduction banner (shifted slightly below top gauge area if active)
   if (introTimer > 0 && (worldState.stealth?.activeSightings ?? 0) === 0) {
-    const fade = Math.min(1, introTimer / 0.8);
+    const fade = accessibility?.reducedMotion ? 1 : Math.min(1, introTimer / 0.8);
     ctx.globalAlpha = fade;
     ctx.fillStyle = 'rgba(6, 11, 18, 0.88)';
     ctx.fillRect(CANVAS_WIDTH * 0.5 - 290, 64, 580, 50);
@@ -262,32 +264,50 @@ export function renderHud(ctx, worldState, accessibility = null) {
     ctx.globalAlpha = 1;
   }
 
-  // Bottom HUD bar
+  // Two-row status and controls footer
+  const footerY = CANVAS_HEIGHT - 38;
   ctx.fillStyle = 'rgba(5, 8, 14, 0.88)';
-  ctx.fillRect(0, CANVAS_HEIGHT - 30, CANVAS_WIDTH, 30);
-  ctx.strokeStyle = 'rgba(59, 232, 208, 0.22)';
+  ctx.fillRect(0, footerY, CANVAS_WIDTH, CANVAS_HEIGHT - footerY);
+  ctx.strokeStyle = accessibility?.highContrast
+    ? 'rgba(220, 250, 255, 0.72)'
+    : 'rgba(59, 232, 208, 0.4)';
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(0, CANVAS_HEIGHT - 30);
-  ctx.lineTo(CANVAS_WIDTH, CANVAS_HEIGHT - 30);
+  ctx.moveTo(0, footerY);
+  ctx.lineTo(CANVAS_WIDTH, footerY);
   ctx.stroke();
 
+  const chamberStatus =
+    `0${level?.id ?? 1} · ${level?.name ?? 'The Fungal Entrance'} · ` +
+    `${player.isSneaking ? 'SNEAK' : modeLabel} · LANTERN ${player.lanternBright ? 'BRIGHT' : 'DIM'}`;
+  const checkpointStatus = worldState.activeCheckpoint?.id ?? 'NONE';
+  const progressStatus =
+    `SEALS ${activeReceptors}/${receptors.length} · ${portalStatus} · ` +
+    `CHECKPOINT ${checkpointStatus} · TILE ${tilePos.col},${tilePos.row}`;
+
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#3be8d0';
-  ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(
-    `0${level?.id ?? 1} · ${level?.name ?? 'The Fungal Entrance'}  |  ${modeLabel}  |  Receptors: ${activeReceptors}/${receptors.length}  |  ${portalStatus}  |  (${tilePos.col}, ${tilePos.row})`,
-    16,
-    CANVAS_HEIGHT - 11
-  );
+  ctx.fillStyle = accessibility?.highContrast ? '#ffffff' : '#72f1df';
+  ctx.font = '600 11.5px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(chamberStatus, 16, footerY + 16, 460);
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#8aa3b8';
-  ctx.font = '500 11px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = accessibility?.highContrast ? '#ffffff' : '#d0e0e9';
+  ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(
-    '[WASD/Arrows] Move · [Shift] Sneak · [Q/E] Rotate · [X] EMP · [Tab/C] Peek · [F] Lantern · [Esc] Pause',
+    progressStatus,
     CANVAS_WIDTH - 16,
-    CANVAS_HEIGHT - 11
+    footerY + 16,
+    450
+  );
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = accessibility?.highContrast ? '#eaf6ff' : '#a9bdcc';
+  ctx.font = '500 10.5px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(
+    'MOVE WASD/ARROWS  ·  SNEAK SHIFT  ·  ROTATE Q/E  ·  PEEK TAB/C  ·  EMP X  ·  LANTERN F  ·  M MUTE  ·  R RESTART  ·  ESC PAUSE',
+    CANVAS_WIDTH * 0.5,
+    CANVAS_HEIGHT - 8,
+    CANVAS_WIDTH - 24
   );
   ctx.restore();
 }

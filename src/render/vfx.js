@@ -202,6 +202,7 @@ export function renderSporeTraps(ctx, worldState, accessibility = null) {
     return;
   }
   const highContrast = Boolean(accessibility?.highContrast);
+  const reducedMotion = Boolean(accessibility?.reducedMotion);
 
   for (let i = 0; i < traps.length; i += 1) {
     const trap = traps[i];
@@ -234,7 +235,7 @@ export function renderSporeTraps(ctx, worldState, accessibility = null) {
     // 2. Warning telegraph swell
     if (isWarning) {
       const p = clamp(trap.warningProgress ?? 0, 0, 1);
-      const pulse = 0.65 + 0.35 * Math.sin(trap.animationTime * 18);
+      const pulse = reducedMotion ? 0.82 : 0.65 + 0.35 * Math.sin(trap.animationTime * 18);
       ctx.fillStyle = `rgba(255, 148, 48, ${(0.1 + 0.16 * p).toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(0, 0, trap.effectRadius * (0.35 + 0.65 * p), 0, Math.PI * 2);
@@ -252,7 +253,9 @@ export function renderSporeTraps(ctx, worldState, accessibility = null) {
     // 3. Active swirling toxic spore cloud
     if (isActive) {
       const fade = clamp(1 - Math.max(0, (trap.activeProgress ?? 0) - 0.72) / 0.28, 0, 1);
-      const r = trap.effectRadius * (0.88 + 0.12 * Math.sin(trap.animationTime * 3.4 + i));
+      const r = trap.effectRadius * (
+        reducedMotion ? 0.94 : 0.88 + 0.12 * Math.sin(trap.animationTime * 3.4 + i)
+      );
 
       const cloudGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, r);
       cloudGrad.addColorStop(0, `rgba(182, 218, 62, ${(0.36 * fade).toFixed(3)})`);
@@ -265,7 +268,7 @@ export function renderSporeTraps(ctx, worldState, accessibility = null) {
 
       // Swirling toxic lobe wisps
       for (let lobe = 0; lobe < 3; lobe += 1) {
-        const ang = trap.animationTime * 1.4 + (lobe * Math.PI * 2) / 3;
+        const ang = (reducedMotion ? 0 : trap.animationTime * 1.4) + (lobe * Math.PI * 2) / 3;
         const lx = Math.cos(ang) * (r * 0.36);
         const ly = Math.sin(ang) * (r * 0.36);
         ctx.fillStyle = `rgba(216, 206, 78, ${(0.12 * fade).toFixed(3)})`;
@@ -285,12 +288,14 @@ export function renderSporeTraps(ctx, worldState, accessibility = null) {
 
     // 4. Fungal pod base cluster
     const swell = isWarning
-      ? 1 + 0.28 * Math.sin(trap.animationTime * 14) * (trap.warningProgress ?? 0.5)
+      ? reducedMotion
+        ? 1
+        : 1 + 0.28 * Math.sin(trap.animationTime * 14) * (trap.warningProgress ?? 0.5)
       : isActive
-        ? 1.12
+        ? reducedMotion ? 1.06 : 1.12
         : isCooldown
-          ? 0.82
-          : 1 + 0.04 * Math.sin(trap.animationTime * 2.2 + i);
+          ? reducedMotion ? 0.96 : 0.82
+          : reducedMotion ? 1 : 1 + 0.04 * Math.sin(trap.animationTime * 2.2 + i);
 
     ctx.save();
     ctx.scale(swell, swell);
@@ -352,7 +357,8 @@ export function renderSporeTraps(ctx, worldState, accessibility = null) {
       ctx.lineWidth = 1.6;
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
-      ctx.arc(0, 0, 14.5, trap.animationTime * 2.4, trap.animationTime * 2.4 + Math.PI * 1.65);
+      const arcStart = reducedMotion ? -Math.PI * 0.75 : trap.animationTime * 2.4;
+      ctx.arc(0, 0, 14.5, arcStart, arcStart + Math.PI * 1.65);
       ctx.stroke();
       ctx.setLineDash([]);
 
@@ -371,6 +377,7 @@ export function renderEmpWorldVfx(ctx, worldState, accessibility = null) {
     return;
   }
   const highContrast = Boolean(accessibility?.highContrast);
+  const reducedMotion = Boolean(accessibility?.reducedMotion);
   const pylons = Array.isArray(worldState.empPylons) ? worldState.empPylons : [];
   const pulses = Array.isArray(worldState.emp?.pulses) ? worldState.emp.pulses : [];
 
@@ -419,7 +426,9 @@ export function renderEmpWorldVfx(ctx, worldState, accessibility = null) {
     ctx.stroke();
 
     // Glowing capacitor core
-    const pulse = pylon.active ? 0.65 + 0.35 * Math.sin(pylon.animationTime * 5 + i) : 0.2;
+    const pulse = pylon.active
+      ? reducedMotion ? 0.82 : 0.65 + 0.35 * Math.sin(pylon.animationTime * 5 + i)
+      : 0.2;
     ctx.fillStyle = pylon.isWarning
       ? `rgba(142, 245, 255, ${pulse.toFixed(3)})`
       : pylon.active
@@ -481,8 +490,8 @@ export function renderEmpWorldVfx(ctx, worldState, accessibility = null) {
     ctx.strokeStyle = `rgba(214, 252, 255, ${(alpha * 0.85).toFixed(3)})`;
     ctx.lineWidth = 1.6;
     const arcCount = 6;
-    const spin = pulse.radius * 0.025;
-    for (let a = 0; a < arcCount; a += 1) {
+    const spin = reducedMotion ? 0 : pulse.radius * 0.025;
+    for (let a = 0; !reducedMotion && a < arcCount; a += 1) {
       const startAng = spin + (a * Math.PI * 2) / arcCount;
       ctx.beginPath();
       ctx.arc(0, 0, r, startAng, startAng + 0.18);
@@ -499,12 +508,13 @@ export function renderVfx(ctx, worldState, accessibility = null) {
   }
 
   const highContrast = Boolean(accessibility?.highContrast);
+  const reducedMotion = Boolean(accessibility?.reducedMotion);
 
   // Subtle screen-space cyan discharge flash when an EMP wave expands near launch
   const pulses = Array.isArray(worldState.emp?.pulses) ? worldState.emp.pulses : [];
   for (let i = 0; i < pulses.length; i += 1) {
     const p = pulses[i];
-    if (p?.active && p.source === 'player' && p.radius < p.maxRadius * 0.55) {
+    if (!reducedMotion && p?.active && p.source === 'player' && p.radius < p.maxRadius * 0.55) {
       const flashAlpha = clamp((1 - p.radius / (p.maxRadius * 0.55)) * 0.22, 0, 0.22);
       ctx.save();
       ctx.strokeStyle = `rgba(92, 228, 255, ${flashAlpha.toFixed(3)})`;
@@ -545,7 +555,7 @@ export function renderVfx(ctx, worldState, accessibility = null) {
     return;
   }
 
-  const pulse = 0.78 + 0.22 * Math.sin(stealth.pulseTimer ?? 0);
+  const pulse = reducedMotion ? 1 : 0.78 + 0.22 * Math.sin(stealth.pulseTimer ?? 0);
   const isAlert = detection >= (stealth.alertThreshold ?? 0.65);
   const alpha = clamp(detection * 0.42 * pulse, 0, 0.48);
 
