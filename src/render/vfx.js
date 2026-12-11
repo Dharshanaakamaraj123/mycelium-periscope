@@ -8,6 +8,191 @@ import { CANVAS_HEIGHT, CANVAS_WIDTH } from '../config.js';
 import { clamp } from '../core/math.js';
 import { SPORE_TRAP_STATES } from '../entities/sporeTrap.js';
 
+const MAX_WORLD_GLOWS = 24;
+const WAVELENGTH_COLORS = Object.freeze({
+  cyan: '#3be8d0',
+  amber: '#f5b642',
+  magenta: '#ff5cb8',
+});
+
+function colorChannels(color) {
+  const match = /^#?([\da-f]{6})$/i.exec(color ?? '');
+  if (!match) {
+    return '59, 232, 208';
+  }
+  const value = Number.parseInt(match[1], 16);
+  return `${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}`;
+}
+
+function renderGlow(ctx, x, y, radius, color, alpha, phase, time, reducedMotion) {
+  const pulse = reducedMotion ? 0.78 : 0.78 + 0.22 * Math.sin(time * 1.7 + phase);
+  const rgb = colorChannels(color);
+  const glow = ctx.createRadialGradient(x, y, 0, x, y, radius);
+  glow.addColorStop(0, `rgba(${rgb}, ${(alpha * pulse).toFixed(3)})`);
+  glow.addColorStop(0.38, `rgba(${rgb}, ${(alpha * pulse * 0.34).toFixed(3)})`);
+  glow.addColorStop(1, `rgba(${rgb}, 0)`);
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+export function renderWorldGlows(ctx, worldState, accessibility = null, time = 0) {
+  if (!ctx || !worldState) {
+    return;
+  }
+
+  const reducedMotion = Boolean(accessibility?.reducedMotion);
+  const highContrast = Boolean(accessibility?.highContrast);
+  const alphaScale = highContrast ? 0.72 : 1;
+  const levelAccent = worldState.level?.palette?.accentGlow ?? '#3be8d0';
+  let count = 0;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  const emitters = Array.isArray(worldState.emitters) ? worldState.emitters : [];
+  for (let i = 0; i < emitters.length && count < MAX_WORLD_GLOWS; i += 1) {
+    const emitter = emitters[i];
+    renderGlow(
+      ctx,
+      emitter.x,
+      emitter.y,
+      32,
+      WAVELENGTH_COLORS[emitter.wavelength] ?? WAVELENGTH_COLORS.cyan,
+      0.075 * alphaScale,
+      i,
+      time,
+      reducedMotion
+    );
+    count += 1;
+  }
+
+  const prisms = Array.isArray(worldState.prisms) ? worldState.prisms : [];
+  for (let i = 0; i < prisms.length && count < MAX_WORLD_GLOWS; i += 1) {
+    const prism = prisms[i];
+    const locked = prism.empLockTimer > 0 || prism.rotatable === false;
+    const flash = clamp(prism.interactFlash ?? 0, 0, 1);
+    renderGlow(
+      ctx,
+      prism.x,
+      prism.y,
+      30,
+      locked ? '#72eaff' : levelAccent,
+      (0.065 + flash * 0.055) * alphaScale,
+      i + 2,
+      time,
+      reducedMotion
+    );
+    count += 1;
+  }
+
+  const receptors = Array.isArray(worldState.receptors) ? worldState.receptors : [];
+  for (let i = 0; i < receptors.length && count < MAX_WORLD_GLOWS; i += 1) {
+    const receptor = receptors[i];
+    const charge = clamp(receptor.charge ?? 0, 0, 1);
+    if (!receptor.active && charge <= 0.05) {
+      continue;
+    }
+    renderGlow(
+      ctx,
+      receptor.x,
+      receptor.y,
+      36,
+      WAVELENGTH_COLORS[receptor.wavelength] ?? levelAccent,
+      (0.075 + charge * 0.07) * alphaScale,
+      i + 4,
+      time,
+      reducedMotion
+    );
+    count += 1;
+  }
+
+  const pylons = Array.isArray(worldState.empPylons) ? worldState.empPylons : [];
+  for (let i = 0; i < pylons.length && count < MAX_WORLD_GLOWS; i += 1) {
+    const pylon = pylons[i];
+    if (!pylon.active) {
+      continue;
+    }
+    const warning = pylon.isWarning ? clamp(pylon.warningProgress ?? 0, 0, 1) : 0;
+    renderGlow(
+      ctx,
+      pylon.x,
+      pylon.y,
+      40,
+      '#72cfff',
+      (0.065 + warning * 0.07) * alphaScale,
+      i + 7,
+      time,
+      reducedMotion
+    );
+    count += 1;
+  }
+
+  const portal = worldState.exitPortal;
+  if (portal && portal.bloomProgress > 0.02 && count < MAX_WORLD_GLOWS) {
+    renderGlow(
+      ctx,
+      portal.x,
+      portal.y,
+      48,
+      levelAccent,
+      (0.08 + clamp(portal.bloomProgress, 0, 1) * 0.08) * alphaScale,
+      11,
+      time,
+      reducedMotion
+    );
+    count += 1;
+  }
+
+  const bridges = Array.isArray(worldState.bridges) ? worldState.bridges : [];
+  for (let i = 0; i < bridges.length && count < MAX_WORLD_GLOWS; i += 1) {
+    const bridge = bridges[i];
+    if (!bridge.active || !Array.isArray(bridge.tiles)) {
+      continue;
+    }
+    for (let j = 0; j < bridge.tiles.length && count < MAX_WORLD_GLOWS; j += 1) {
+      const tile = bridge.tiles[j];
+      const tileSize = worldState.tilemap?.tileSize ?? 32;
+      renderGlow(
+        ctx,
+        (tile.col + 0.5) * tileSize,
+        (tile.row + 0.5) * tileSize,
+        24,
+        levelAccent,
+        0.055 * alphaScale,
+        i + j,
+        time,
+        reducedMotion
+      );
+      count += 1;
+    }
+  }
+
+  const traps = Array.isArray(worldState.sporeTraps) ? worldState.sporeTraps : [];
+  for (let i = 0; i < traps.length && count < MAX_WORLD_GLOWS; i += 1) {
+    const trap = traps[i];
+    if (trap.state !== SPORE_TRAP_STATES.WARNING && trap.state !== SPORE_TRAP_STATES.ACTIVE) {
+      continue;
+    }
+    const warning = trap.state === SPORE_TRAP_STATES.WARNING;
+    renderGlow(
+      ctx,
+      trap.x,
+      trap.y,
+      Math.min(42, (trap.effectRadius ?? 32) * 0.55),
+      warning ? '#ffae42' : '#c9e85a',
+      (warning ? 0.055 : 0.045) * alphaScale,
+      i + 13,
+      time,
+      reducedMotion
+    );
+    count += 1;
+  }
+
+  ctx.restore();
+}
+
 export function renderSporeTraps(ctx, worldState, accessibility = null) {
   if (!ctx || !worldState) {
     return;
@@ -271,6 +456,12 @@ export function renderEmpWorldVfx(ctx, worldState, accessibility = null) {
     ctx.fill();
 
     // Primary crisp outer shockwave edge
+    ctx.strokeStyle = `rgba(92, 228, 255, ${(alpha * 0.16).toFixed(3)})`;
+    ctx.lineWidth = highContrast ? 8 : 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+
     ctx.strokeStyle = `rgba(116, 238, 255, ${(alpha * 0.92).toFixed(3)})`;
     ctx.lineWidth = highContrast ? 3 : 2.2;
     ctx.beginPath();

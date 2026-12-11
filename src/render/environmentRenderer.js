@@ -13,6 +13,15 @@ function tileHash(col, row, salt = 0) {
   return (h >>> 0) / 4294967296;
 }
 
+function colorChannels(color) {
+  const match = /^#?([\da-f]{6})$/i.exec(color ?? '');
+  if (!match) {
+    return '59, 232, 208';
+  }
+  const value = Number.parseInt(match[1], 16);
+  return `${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}`;
+}
+
 export class EnvironmentRenderer {
   constructor() {
     this._cacheCanvas = null;
@@ -87,7 +96,7 @@ export class EnvironmentRenderer {
       this._drawStaticChamber(ctx, tilemap, level, highContrast);
     }
 
-    this._renderMushroomGlows(ctx, level);
+    this._renderMushroomGlows(ctx, level, accessibility);
     this._renderSpawnThreshold(ctx, level);
   }
 
@@ -122,6 +131,26 @@ export class EnvironmentRenderer {
 
     ctx.fillStyle = grad;
     ctx.fillRect(-tilemap.tileSize * 4, -tilemap.tileSize * 4, maxR + tilemap.tileSize * 8, maxR + tilemap.tileSize * 8);
+
+    const pulse = accessibility?.reducedMotion
+      ? 0.5
+      : 0.5 + 0.5 * Math.sin(this.time * 0.38);
+    const ambientAlpha = (highContrast ? 0.025 : 0.045 + pulse * 0.012).toFixed(3);
+    const rgb = colorChannels(level?.palette?.accentGlow);
+    const ambient = ctx.createRadialGradient(
+      tilemap.width * 0.5,
+      tilemap.height * 0.5,
+      0,
+      tilemap.width * 0.5,
+      tilemap.height * 0.5,
+      Math.max(tilemap.width, tilemap.height) * 0.78
+    );
+    ambient.addColorStop(0, `rgba(${rgb}, ${ambientAlpha})`);
+    ambient.addColorStop(0.58, `rgba(${rgb}, ${(Number(ambientAlpha) * 0.42).toFixed(3)})`);
+    ambient.addColorStop(1, `rgba(${rgb}, 0)`);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = ambient;
+    ctx.fillRect(0, 0, tilemap.width, tilemap.height);
     ctx.restore();
   }
 
@@ -327,16 +356,19 @@ export class EnvironmentRenderer {
     ctx.globalAlpha = 1;
   }
 
-  _renderMushroomGlows(ctx, level) {
+  _renderMushroomGlows(ctx, level, accessibility = null) {
     if (this._glowAnchors.length === 0) {
       return;
     }
     const accentGlow = level?.palette?.accentGlow ?? '#3be8d0';
     ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = accentGlow;
     for (let i = 0; i < this._glowAnchors.length; i += 1) {
       const a = this._glowAnchors[i];
-      const pulse = 0.08 + 0.06 * Math.sin(this.time * 1.8 + a.phase);
+      const pulse = accessibility?.reducedMotion
+        ? 0.135
+        : 0.1 + 0.07 * Math.sin(this.time * 1.8 + a.phase);
       ctx.globalAlpha = pulse;
       ctx.beginPath();
       ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2);

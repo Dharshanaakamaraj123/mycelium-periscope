@@ -160,7 +160,7 @@ This roadmap defines the **exact 30 development phases** for **Mycelium Periscop
 
 ### Phase 24: Visual Effects and Lighting
 - **Goal:** Polish visual clarity and atmosphere with additive beam glows, prism spark bursts, EMP wave rings, toxic spore clouds, portal bloom particles, and subtle alert/EMP screen shake.
-- **Deliverables:** `src/render/vfx.js`.
+- **Deliverables:** `src/render/vfx.js`, `src/render/environmentRenderer.js`, `src/render/particles.js`, `src/render/renderer.js`, and `src/main.js`.
 - **Verification:** All VFX enhance readability and sustain smooth 60 FPS performance at `960 × 576`.
 
 ### Phase 25: UI, HUD and Accessibility

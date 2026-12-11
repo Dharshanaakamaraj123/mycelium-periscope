@@ -1,5 +1,5 @@
 /**
- * Pre-allocated particle pool for ambient drifting fungal spores and hyphae bloom bursts.
+ * Pre-allocated particle pool for ambient spores and bounded visual effect bursts.
  * Tier 4 module — zero per-frame allocations inside update/render.
  */
 
@@ -44,13 +44,14 @@ export class ParticlePool {
       life: 0,
       maxLife: 1,
       color: DEFAULT_COLORS[i % DEFAULT_COLORS.length],
+      kind: 'spore',
     }));
   }
 
   seedAmbientSpores(width = CANVAS_WIDTH, height = CANVAS_HEIGHT, accentColor = '#3be8d0') {
     this.boundsWidth = width > 0 ? width : CANVAS_WIDTH;
     this.boundsHeight = height > 0 ? height : CANVAS_HEIGHT;
-    const palette = [accentColor, '#3be8d0', '#f5b642', '#52b8ff'];
+    const palette = [accentColor, accentColor, '#3be8d0', '#f5b642'];
 
     for (let i = 0; i < this.capacity; i += 1) {
       const p = this.particles[i];
@@ -75,24 +76,83 @@ export class ParticlePool {
   }
 
   emitSpore(x, y, color = '#3be8d0') {
-    const slot = this.fxParticles[this._fxCursor];
+    if (this.fxCapacity === 0) {
+      return;
+    }
     const seed = (this._fxCursor + 1) * 17 + Math.round(x + y);
-    this._fxCursor = (this._fxCursor + 1) % this.fxCapacity;
-
     const r1 = seededUnit(seed);
     const r2 = seededUnit(seed + 5);
     const angle = r1 * Math.PI * 2;
     const speed = 10 + r2 * 18;
 
-    slot.active = true;
-    slot.x = x;
-    slot.y = y;
-    slot.vx = Math.cos(angle) * speed;
-    slot.vy = Math.sin(angle) * speed - 8;
-    slot.radius = 1.6 + r1 * 1.6;
-    slot.maxLife = 0.65 + r2 * 0.45;
-    slot.life = slot.maxLife;
-    slot.color = color;
+    this._emitFx(
+      x,
+      y,
+      Math.cos(angle) * speed,
+      Math.sin(angle) * speed - 8,
+      1.6 + r1 * 1.6,
+      0.65 + r2 * 0.45,
+      color,
+      'spore'
+    );
+  }
+
+  emitBeamImpact(x, y, color = '#3be8d0') {
+    const seed = this._fxCursor + Math.round(x * 3 + y * 5);
+    for (let i = 0; i < 5; i += 1) {
+      const angle = (i / 5) * Math.PI * 2 + seededUnit(seed + i) * 0.4;
+      const speed = 24 + seededUnit(seed + i + 7) * 30;
+      this._emitFx(
+        x,
+        y,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed,
+        1 + seededUnit(seed + i + 13),
+        0.2 + seededUnit(seed + i + 19) * 0.2,
+        color,
+        'spark'
+      );
+    }
+  }
+
+  emitEmpPulse(x, y, color = '#72eaff') {
+    const seed = this._fxCursor + Math.round(x + y);
+    for (let i = 0; i < 10; i += 1) {
+      const angle = (i / 10) * Math.PI * 2 + seededUnit(seed + i) * 0.18;
+      const speed = 38 + seededUnit(seed + i + 11) * 28;
+      this._emitFx(
+        x,
+        y,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed,
+        1.2 + seededUnit(seed + i + 23) * 1.2,
+        0.32 + seededUnit(seed + i + 31) * 0.22,
+        color,
+        'emp'
+      );
+    }
+  }
+
+  emitPortalBloom(portal, color = '#3be8d0') {
+    if (!portal || this.fxCapacity === 0) {
+      return;
+    }
+    const seed = this._fxCursor + Math.round(portal.x + portal.y);
+    for (let i = 0; i < 12; i += 1) {
+      const angle = (i / 12) * Math.PI * 2 + seededUnit(seed + i) * 0.25;
+      const speed = 12 + seededUnit(seed + i + 17) * 18;
+      const tangent = (i % 2 === 0 ? 1 : -1) * 8;
+      this._emitFx(
+        portal.x,
+        portal.y,
+        Math.cos(angle) * speed - Math.sin(angle) * tangent,
+        Math.sin(angle) * speed + Math.cos(angle) * tangent,
+        1.1 + seededUnit(seed + i + 29) * 1.2,
+        0.55 + seededUnit(seed + i + 37) * 0.35,
+        color,
+        'portal'
+      );
+    }
   }
 
   emitBridgeBloom(bridge, color = '#3be8d0', tileSize = TILE_SIZE) {
@@ -106,6 +166,24 @@ export class ParticlePool {
       this.emitSpore(cx - 5, cy - 4, color);
       this.emitSpore(cx + 5, cy + 4, '#9effef');
     }
+  }
+
+  _emitFx(x, y, vx, vy, radius, life, color, kind) {
+    if (this.fxCapacity === 0) {
+      return;
+    }
+    const slot = this.fxParticles[this._fxCursor];
+    this._fxCursor = (this._fxCursor + 1) % this.fxCapacity;
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.vx = vx;
+    slot.vy = vy;
+    slot.radius = radius;
+    slot.maxLife = life;
+    slot.life = life;
+    slot.color = color;
+    slot.kind = kind;
   }
 
   update(dt, reducedMotion = false) {
@@ -171,6 +249,7 @@ export class ParticlePool {
       ctx.fill();
     }
 
+    ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < this.fxCapacity; i += 1) {
       const fp = this.fxParticles[i];
       if (!fp.active) {
@@ -178,15 +257,30 @@ export class ParticlePool {
       }
       const alpha = Math.max(0, fp.life / fp.maxLife);
       ctx.fillStyle = fp.color;
-      ctx.globalAlpha = alpha * 0.35;
-      ctx.beginPath();
-      ctx.arc(fp.x, fp.y, fp.radius * 2.2, 0, Math.PI * 2);
-      ctx.fill();
+      if (fp.kind === 'spore') {
+        ctx.globalAlpha = alpha * 0.35;
+        ctx.beginPath();
+        ctx.arc(fp.x, fp.y, fp.radius * 2.2, 0, Math.PI * 2);
+        ctx.fill();
 
-      ctx.globalAlpha = alpha * 0.9;
-      ctx.beginPath();
-      ctx.arc(fp.x, fp.y, fp.radius, 0, Math.PI * 2);
-      ctx.fill();
+        ctx.globalAlpha = alpha * 0.9;
+        ctx.beginPath();
+        ctx.arc(fp.x, fp.y, fp.radius, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.globalAlpha = alpha * 0.42;
+        ctx.lineWidth = Math.max(0.8, fp.radius * 0.9);
+        ctx.beginPath();
+        ctx.moveTo(fp.x - fp.vx * 0.035, fp.y - fp.vy * 0.035);
+        ctx.lineTo(fp.x, fp.y);
+        ctx.strokeStyle = fp.color;
+        ctx.stroke();
+
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.beginPath();
+        ctx.arc(fp.x, fp.y, fp.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }

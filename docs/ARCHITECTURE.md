@@ -158,10 +158,10 @@
 
 ### 3.11 Rendering, Lighting and Particles
 - **`src/render/renderer.js`:** Orchestrates the 2D canvas draw pipeline at `960 × 576` using camera transforms and accessibility overrides.
-- **`src/render/environmentRenderer.js`:** Caches static floor/wall/chasm geometry to an offscreen `960 × 576` buffer per level load for high performance, then renders dynamic bridge blooms, safe corridors, bioluminescent wall caps, and darkness/lantern lighting overlays.
+- **`src/render/environmentRenderer.js`:** Caches static floor/wall/chasm geometry to an offscreen `960 × 576` buffer per level load for high performance, then layers palette-tinted ambient bounce, pulsing bioluminescent wall caps, and darkness/lantern lighting overlays.
 - **`src/render/playerRenderer.js`:** Procedurally renders Vael's top-down silhouette, directional facing, walk bob cycle, brass periscope mast extension during peek mode, and dimmed/bright lantern glow.
-- **`src/render/particles.js`:** Fixed-capacity particle pool for ambient drifting fungal spores, beam-impact sparks, bridge bloom motes, and toxic spore cloud puffs.
-- **`src/render/vfx.js`:** Renders additive beam cores, EMP telegraph/shockwave rings, Sentry vision cone gradients, receptor charge halos, portal vortex rings, and stealth warning vignettes.
+- **`src/render/particles.js`:** Fixed-capacity pool for ambient spores and bounded beam-impact, EMP-pulse, portal-bloom, bridge-bloom, and spore-cloud motes.
+- **`src/render/vfx.js`:** Adds a capped additive glow pass for emitters, prisms, charged receptors, EMP pylons, portals, active bridges, and hazardous spore traps; also renders EMP telegraphs/shockwaves, Sentry vision cones, and stealth warning vignettes.
 
 ### 3.12 Audio
 - **`src/audio/audioEngine.js`:** Creates the Web Audio graph on the first keyboard gesture, respecting autoplay restrictions. Independent master, SFX, and ambience gain paths support live volume/mute changes; ambient oscillators fade between menus, gameplay depth, pause, failure, and victory scenes.

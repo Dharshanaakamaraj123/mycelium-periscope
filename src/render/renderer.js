@@ -4,7 +4,7 @@
  * Tier 4 module — Phase 8 implements environment, particles, player, and camera separation.
  */
 
-import { CANVAS_HEIGHT, CANVAS_WIDTH } from '../config.js';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, WAVELENGTHS } from '../config.js';
 import { renderBeams, renderReceptors } from './beamRenderer.js';
 import { EnvironmentRenderer } from './environmentRenderer.js';
 import { renderExitPortal, renderHyphaeNetwork } from './hyphaeRenderer.js';
@@ -12,7 +12,13 @@ import { ParticlePool } from './particles.js';
 import { renderPlayer } from './playerRenderer.js';
 import { renderEmitters, renderPrismPrompts, renderPrisms } from './prismRenderer.js';
 import { renderSentries, renderSentryCones } from './sentryRenderer.js';
-import { renderEmpWorldVfx, renderSporeTraps, renderVfx } from './vfx.js';
+import { renderEmpWorldVfx, renderSporeTraps, renderVfx, renderWorldGlows } from './vfx.js';
+
+const BEAM_PARTICLE_COLORS = Object.freeze({
+  [WAVELENGTHS.CYAN]: '#3be8d0',
+  [WAVELENGTHS.AMBER]: '#f5b642',
+  [WAVELENGTHS.MAGENTA]: '#ff5cb8',
+});
 
 export class Renderer {
   constructor(canvas) {
@@ -23,6 +29,7 @@ export class Renderer {
 
     this.environment = new EnvironmentRenderer();
     this.particles = new ParticlePool(90);
+    this._beamImpactIds = new Set();
   }
 
   onLevelLoaded(level, tilemap) {
@@ -31,6 +38,40 @@ export class Renderer {
     const h = tilemap?.height ?? CANVAS_HEIGHT;
     const accent = level?.palette?.accentGlow ?? '#3be8d0';
     this.particles.seedAmbientSpores(w, h, accent);
+  }
+
+  emitBeamImpacts(beams) {
+    if (!Array.isArray(beams)) {
+      return;
+    }
+
+    this._beamImpactIds.clear();
+    let emitted = 0;
+    for (let i = 0; i < beams.length && emitted < 6; i += 1) {
+      const segment = beams[i];
+      if (segment.hitKind !== 'receptor' && segment.hitKind !== 'prism') {
+        continue;
+      }
+      const impactId = `${segment.hitKind}:${segment.hitId ?? i}`;
+      if (this._beamImpactIds.has(impactId)) {
+        continue;
+      }
+      this._beamImpactIds.add(impactId);
+      this.particles.emitBeamImpact(
+        segment.x2,
+        segment.y2,
+        BEAM_PARTICLE_COLORS[segment.wavelength] ?? '#3be8d0'
+      );
+      emitted += 1;
+    }
+  }
+
+  emitEmpBurst(x, y) {
+    this.particles.emitEmpPulse(x, y);
+  }
+
+  emitPortalBloom(portal, accent) {
+    this.particles.emitPortalBloom(portal, accent);
   }
 
   update(dt, accessibility = null, bridges = null) {
@@ -79,6 +120,7 @@ export class Renderer {
     renderPlayer(ctx, worldState.player, accessibility);
     this.particles.render(ctx);
     this.environment.renderLighting(ctx, worldState, accessibility);
+    renderWorldGlows(ctx, worldState, accessibility, this.environment.time);
     renderBeams(ctx, worldState.beams, accessibility, this.environment.time);
     renderEmpWorldVfx(ctx, worldState, accessibility);
     renderPrismPrompts(ctx, worldState.prisms);

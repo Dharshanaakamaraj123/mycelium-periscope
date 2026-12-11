@@ -174,6 +174,9 @@ function registerApplicationStates(
     worldState.audioActiveReceptors = new Set(
       hydrated.receptors.filter((receptor) => receptor.active).map((receptor) => receptor.id)
     );
+    worldState.visualPylonPulseCounts = new Map(
+      hydrated.empPylons.map((pylon) => [pylon.id, pylon.pulseCount])
+    );
     worldState.beamsDirty = false;
     worldState.introTimer = INTRO_BANNER_DURATION;
 
@@ -212,6 +215,7 @@ function registerApplicationStates(
     camera.reset();
     camera.snapTo(player, hydrated.tilemap.width, hydrated.tilemap.height);
     renderer.onLevelLoaded(level, hydrated.tilemap);
+    renderer.emitBeamImpacts(worldState.beams);
   };
 
   const persistCurrentRun = () => {
@@ -337,11 +341,20 @@ function registerApplicationStates(
       updatePrisms(prisms, dt);
       const emp = updateEmpSystem(worldState, dt, peeking ? null : input);
       if (emp?.justActivated) {
+        renderer.emitEmpBurst(player.x, player.y);
         frameEvents.push({ type: 'empPlayer', x: player.x });
       }
       if ((emp?.justDischargedPylons ?? 0) > 0) {
         const pylon = worldState.empPylons.find((candidate) => candidate.shockwaveAlpha > 0);
         frameEvents.push({ type: 'empPylon', x: pylon?.x });
+      }
+      for (let i = 0; i < worldState.empPylons.length; i += 1) {
+        const pylon = worldState.empPylons[i];
+        const previousPulseCount = worldState.visualPylonPulseCounts.get(pylon.id) ?? pylon.pulseCount;
+        if (pylon.pulseCount > previousPulseCount) {
+          renderer.emitEmpBurst(pylon.x, pylon.y);
+          worldState.visualPylonPulseCounts.set(pylon.id, pylon.pulseCount);
+        }
       }
       if (emp?.justActivated || (emp?.justDischargedPylons ?? 0) > 0) {
         if (menuManager.settings.screenShake) {
@@ -351,6 +364,7 @@ function registerApplicationStates(
 
       if (interaction?.rotated || worldState.beamsDirty) {
         worldState.beams = computeOpticalBeams(worldState);
+        renderer.emitBeamImpacts(worldState.beams);
         worldState.beamsDirty = false;
       }
       updateReceptors(worldState.receptors, worldState.beams, dt);
@@ -420,6 +434,7 @@ function registerApplicationStates(
       const portalWasOpen = worldState.exitPortal.open;
       updateExitPortal(worldState.exitPortal, worldState.receptors, dt);
       if (!portalWasOpen && worldState.exitPortal.open) {
+        renderer.emitPortalBloom(worldState.exitPortal, worldState.level?.palette?.accentGlow);
         frameEvents.push({ type: 'portalOpened', x: worldState.exitPortal.x });
       }
 
@@ -685,6 +700,9 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     runSaveTimer: 0,
     footstepTimer: 0,
     audioActiveReceptors: new Set(),
+    visualPylonPulseCounts: new Map(
+      initialWorld.empPylons.map((pylon) => [pylon.id, pylon.pulseCount])
+    ),
     beams: [],
     beamsDirty: true,
     introTimer: INTRO_BANNER_DURATION,
@@ -694,6 +712,7 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
   worldState.beams = computeOpticalBeams(worldState);
   worldState.beamsDirty = false;
   renderer.onLevelLoaded(initialLevel, initialWorld.tilemap);
+  renderer.emitBeamImpacts(worldState.beams);
 
   const announce = (message) => {
     if (a11yStatus) {
