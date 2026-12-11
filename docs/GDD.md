@@ -1,10 +1,13 @@
 # Mycelium Periscope — Game Design Document (GDD)
 
-**Version:** 1.0 (Phase 1 — Game Design & Planning)  
+**Version:** 1.1 (Phase 29 — Final QA & Documentation)
+
 **Genre:** 2D Top-Down Stealth & Optical Puzzle Adventure  
 **Platform:** Web Browser (HTML5 Canvas, CSS3, Vanilla JavaScript ES Modules)  
 **Target Resolution:** `960 × 576` pixels (16:9, `30 × 18` grid at `32 × 32` px per tile)  
 **Input:** 100% Keyboard-Only (no mouse required)
+
+This document combines design intent with implemented behavior. For current controls, save fields, and level entity counts, the source modules and [README.md](../README.md) are authoritative. Level objectives and estimated play times are design targets, not proof of puzzle solvability or measured results; Phase 29 did not include a complete campaign playthrough.
 
 ---
 
@@ -51,7 +54,7 @@ You play as **Vael**, a **Mycelial Periscope Scout** descending into the Vault w
         │
         ▼
 [3. Align Optical Prisms]
-   Rotate Prism Stalks (45° increments) between EMP lock cycles to bend
+   Rotate Prism Stalks (90° per key press) between EMP lock cycles to bend
    and split light beams toward target Receptor Nodes.
         │
         ▼
@@ -71,25 +74,26 @@ You play as **Vael**, a **Mycelial Periscope Scout** descending into the Vault w
 
 ### 4.1 Movement, Sneaking & Periscope Scouting
 - **Smooth Top-Down Movement:** Normalized 8-directional movement with wall/corner collision sliding so the player glides smoothly past obstacles without snagging on tile corners.
-- **Sneak Mode (Hold `Shift`):** Halves movement speed, silences footsteps, lowers Sentry peripheral detection rate, and prevents triggering vibration-sensitive **Dormant Spore Traps**.
+- **Sneak Mode (Hold `Shift`):** Slows movement, silences footsteps, lowers Sentry detection gain, and can avoid waking traps from their outer vibration ring.
 - **Biolume Lantern Toggle (`F`):**
   - **Dimmed (Stealth State):** Minimal personal light radius; reduces Sentry sight range against the player.
   - **Bright (Survey State):** Expands personal light radius, faintly revealing outlines of unpowered **Hidden Hyphae Bridges** and dormant spore triggers at the cost of making the player visible from farther away.
 - **Periscope Peek (`Tab` or `C` + Movement Keys):** Extends the player's brass periscope upward to pan the camera slightly ahead (up to 4 tiles in any direction) while the player remains hidden behind cover. Released automatically when movement resumes normally.
+- **Player EMP (`X`):** Activates the player pulse when its cooldown is ready.
 
 ### 4.2 Optical Beams, Rotating Prisms & Splitters
 - **Beam Emitters:** Stationary fungal lightwells emitting continuous colored optical beams along cardinal or 45° diagonal vectors.
 - **Optical Prism Stalks:**
-  - Placed at fixed grid sockets; rotated by the player when standing adjacent (`E`/`Space` for +45° clockwise, `Q` for -45° counter-clockwise).
-  - Supports **8 discrete orientations** (`0°`, `45°`, `90°`, `135°`, `180°`, `225°`, `270°`, `315°`) with crisp snapping and clear directional facet graphics.
+  - Placed at fixed grid sockets; rotated by the player when standing nearby (`E`/`Space` clockwise, `Q`/`Backspace` counter-clockwise).
+  - Supports **8 discrete orientations** (`0°`, `45°`, `90°`, `135°`, `180°`, `225°`, `270°`, `315°`); each key press advances two orientation indices, or 90°.
   - Refracts/redirects any incoming beam along its facing output vector.
-- **Beam Splitters (Introduced Level 2+):** Specialized twin-facet prisms that split one incoming beam into two outgoing beams (`±45°` or `±90°` relative to facing), enabling simultaneous activation of multiple receptors.
+- **Beam Splitters:** Specialized twin-facet prisms that split an incoming beam into outgoing beams. A splitter appears in Level 1; Level 2 expands the routing challenge.
 - **Color Filters / Dual-Beam Receptors (Introduced Level 5–6):** Certain prisms or emitters carry distinct wavelengths (Cyan, Amber, Magenta), differentiated by both color and geometric beam patterns (solid, dashed, double-line) for colorblind clarity.
 
 ### 4.3 Receptor Nodes, Hidden Hyphae Bridges & Safe Corridors
 - **Receptor Nodes:** Crystalline fungal buds that charge when struck by an aligned optical beam.
   - Powering a Receptor Node toggles its linked **Hyphae Bridges**, **Safe Corridors**, or **Exit Portal Seal**.
-  - Maintaining the beam keeps the linked structure active; **Latched Receptors** (visually marked with a locking ring) stay energized permanently once charged for 1.0 second.
+  - Maintaining the beam keeps the linked structure active; **Latched Receptors** stay energized permanently once their configured charge time elapses (the default is 0.85 seconds).
 - **Hidden Hyphae Bridges:**
   - Abyssal chasms block traversal until bridged.
   - When unpowered, faint subterranean root anchors hint at the bridge span (more visible with Lantern Bright).
@@ -102,8 +106,8 @@ You play as **Vael**, a **Mycelial Periscope Scout** descending into the Vault w
 - **Vision Cones:** Projected forward with wall-occluded raycasting so fungal pillars and walls genuinely block line of sight.
 - **Three-State Detection Model:**
   1. **Patrol (Cyan/Cool Amber):** Follows waypoint loop; sweeps vision cone steadily.
-  2. **Suspicious (Bright Amber):** Triggered when the player briefly enters the outer cone or creates noise. Detection meter fills (0% → 100% over ~1.0s depending on distance and Lantern state); Sentry pauses and turns toward the stimulus.
-  3. **Alerted / Pursuit (Crimson):** At 100% detection, Sentry locks onto the player's last seen position and pursues rapidly. If it closes within capture range, the level resets to the start or active checkpoint; breaking line of sight for ~3.5s returns the Sentry to Suspicious, then Patrol.
+  2. **Suspicious (Bright Amber):** Triggered when the player enters the detection cone or creates a detectable stimulus. The detection value rises according to distance and player state; the Sentry pauses and turns toward the stimulus.
+  3. **Alerted / Pursuit (Crimson):** Detection reaching the configured alert threshold triggers pursuit toward the player's last seen position. Capture enters the failure/retry flow; breaking line of sight lets alert decay and the Sentry recover.
 
 ### 4.5 EMP Pulses & Prism Locking
 - **EMP Pylons:** Ancient brass relays that emit periodic electromagnetic shockwaves on a visible countdown ring (e.g., every 6–9 seconds).
@@ -136,15 +140,16 @@ All gameplay, menus, pause overlays, and accessibility toggles are 100% operable
 |---|---|---|---|
 | Move / Navigate | `W` `A` `S` `D` | `Arrow Keys` | Smooth 8-way movement; menu cursor navigation |
 | Sneak (Quiet Walk) | `Shift` (Hold) | — | Slows movement, suppresses spore-trap vibration, reduces detection |
-| Rotate Prism Clockwise | `E` | `Space` | Rotates adjacent unlocked prism +45° |
-| Rotate Prism Counter-Clockwise | `Q` | `Backspace` | Rotates adjacent unlocked prism -45° |
+| Rotate Prism Clockwise | `E` | `Space` | Rotates a nearby unlocked prism +90° |
+| Rotate Prism Counter-Clockwise | `Q` | `Backspace` | Rotates a nearby unlocked prism -90° |
 | Periscope Peek / Scout | `Tab` (Hold) | `C` (Hold) | Hold + direction keys to pan periscope view ahead |
 | Biolume Lantern Toggle | `F` | — | Toggles between Dim (stealth) and Bright (reveal hints) |
+| Activate Player EMP | `X` | — | Emits the player EMP pulse when available |
 | Confirm / Select | `Enter` | `Space` | Activates menu buttons / confirms prompts |
 | Pause / Back | `Escape` | `P` | Opens pause menu / closes overlays |
-| Restart Chamber | `R` | — | Quick-restarts current level (short hold or pause confirmation) |
+| Restart Chamber | `R` | — | Restarts the current level |
 | Mute / Unmute Audio | `M` | — | Global audio toggle anywhere |
-| High-Contrast Overlay | `H` | — | Toggles high-contrast edges & pattern symbols |
+| High-Contrast Overlay | `H` | — | Toggles high-contrast visuals |
 
 ---
 
@@ -153,12 +158,12 @@ All gameplay, menus, pause overlays, and accessibility toggles are 100% operable
 Exactly **6 levels** constitute the complete game, each featuring a distinct visual palette, environmental theme, puzzle architecture, and escalating threat mix.
 
 ### Level 1: The Fungal Entrance
-- **Theme & Atmosphere:** Shallow limestone threshold bathed in soft teal bioluminescence, gentle spore drift, wide stone walkways, and a single shallow chasm.
+- **Theme & Atmosphere:** Shallow limestone threshold bathed in soft teal bioluminescence, gentle spore drift, wide stone walkways, and several bridge/corridor structures.
 - **Objectives:**
   1. Orient the initial Emitter Prism to power the Entrance Receptor.
   2. Cross the awakened **Hidden Hyphae Bridge** over the chasm.
   3. Sneak past a single patrolling Sentry to align the Portal Prism and open the Exit Portal.
-- **Puzzle & Challenges:** Introduces basic prism rotation (`Q`/`E`), Periscope Peek (`Tab`), Lantern toggle (`F`), and single-cone Sentry stealth. No EMP pylons or spore traps yet.
+- **Puzzle & Challenges:** Introduces basic prism rotation (`Q`/`E`), a Beam Splitter, Periscope Peek (`Tab`), Lantern toggle (`F`), and single-Sentry stealth. No EMP pylons or spore traps.
 - **Estimated Target Time:** 1–2 minutes.
 
 ### Level 2: The Hyphae Network
@@ -166,7 +171,7 @@ Exactly **6 levels** constitute the complete game, each featuring a distinct vis
 - **Objectives:**
   1. Route a beam through a **Beam Splitter** to power two separate bridge receptors.
   2. Traverse the north bridge to reposition a relay prism, unlocking the south **Safe Corridor** to the Exit Portal.
-- **Puzzle & Challenges:** Introduces multi-prism chaining, Beam Splitters, and **two overlapping Sentries** guarding the central bridge hub. Players must avoid stranding themselves by retracting a bridge they still need.
+- **Puzzle & Challenges:** Expands multi-prism and Beam Splitter routing; the descriptor contains three Sentries and two spore traps. Players must avoid stranding themselves by retracting a bridge they still need.
 - **Estimated Target Time:** 2–3 minutes.
 
 ### Level 3: The Spore Labyrinth
@@ -175,33 +180,33 @@ Exactly **6 levels** constitute the complete game, each featuring a distinct vis
   1. Sneak through spore-lined alleys using `Shift` to avoid waking dormant pods.
   2. Direct an optical beam down the central corridor to **purify spore clusters** and energize the Labyrinth Receptor.
   3. Evade patrolling Sentries at narrow T-junctions to reach the Exit Portal.
-- **Puzzle & Challenges:** Introduces **Dormant Spore Traps**, optical spore purification, tighter sightlines, and decoy dead-ends where Periscope Peek prevents blind ambushes.
+- **Puzzle & Challenges:** Expands spore-trap navigation and optical purification, with tighter sightlines and decoy dead-ends where Periscope Peek can help scout ahead.
 - **Estimated Target Time:** 3–4 minutes.
 
 ### Level 4: The EMP Chambers
 - **Theme & Atmosphere:** Subterranean brass-and-quartz conduit halls overrun with mycelial vines; crackling electric-blue arcs pulse from central pylons.
 - **Objectives:**
-  1. Time movements and prism rotations between periodic **EMP Pulses** emitted by two staggered EMP Pylons.
+  1. Time movements and prism rotations around periodic **EMP Pulses** from two cycling EMP Pylons and one receptor-triggered pylon.
   2. Align three prisms in sequence before EMP locks freeze critical relays, bridging the central vault chasm.
-- **Puzzle & Challenges:** Introduces **EMP Pylons & Prism Locking**. Prisms lock for 4.0s on impact. Players learn to use stone cover and rhythm windows while evading Sentries whose sweeps intersect the prism sockets.
+- **Puzzle & Challenges:** Introduces **EMP Pylons & Prism Locking**. Players learn to use stone cover and rhythm windows while evading Sentries whose sweeps intersect the prism sockets.
 - **Estimated Target Time:** 3–5 minutes.
 
 ### Level 5: The Mycelium Depths
 - **Theme & Atmosphere:** Deep violet-and-obsidian cavern cathedral featuring multi-tiered chasms, ancient monolith reflectors, spore trenches, and an active EMP relay.
 - **Objectives:**
   1. Power the West Wing Receptor to illuminate a **Safe Corridor** across a dense spore field.
-  2. Use the cleared route to reach an isolated Prism Stalk guarded by a Sentry and an EMP Pylon.
-  3. Chain a 4-bounce optical beam across the abyss to unseal the Depths Exit Portal.
-- **Puzzle & Challenges:** Combines **every mechanic** in interlocking dependencies: dual-wavelength (Cyan/Amber) beam routing, latched vs. unlatched hyphae bridges, timed EMP prism locks, spore trap sneaking, and converging Sentry patrols.
+  2. Use the cleared route to reach an isolated Prism Stalk guarded by Sentries and EMP pylons.
+  3. Route a multi-bounce optical beam across the chamber to unseal the Depths Exit Portal.
+- **Puzzle & Challenges:** Combines dual-wavelength (Cyan/Amber) beam routing, latched vs. unlatched hyphae bridges, EMP prism locks, spore trap sneaking, and multiple Sentry patrols. The level has four Sentries and three EMP pylons (two cycling, one receptor-triggered).
 - **Estimated Target Time:** 4–6 minutes.
 
 ### Level 6: The Mycelium Core
 - **Theme & Atmosphere:** The radiant heart of the underground biosphere—pulsing magenta-gold core conduits, obsidian pillars, triple EMP nodes, dense spore rings, and elite Sentries.
 - **Objectives:**
-  1. Align three distinct optical pathways (including two Beam Splitters and angled aperture bounces) to energize all **3 Core Anchor Receptors** simultaneously.
+  1. Align the three prism-based optical routes to energize all **3 Core Anchor Receptors**.
   2. Navigate timed EMP cycles and tight Sentry patrol grids around the central nexus.
   3. Enter the awakened **Mycelium Core Ascension Portal** to restore the Vault.
-- **Puzzle & Challenges:** The ultimate synthesis test: 6+ prisms, multi-color/patterned beam verification, staggered EMP lockouts requiring pre-planned rotation order, spore-trap chokepoints, and 4 coordinated Sentries with overlapping patrol timings.
+- **Puzzle & Challenges:** Combines three prisms, multi-color/patterned beams, three EMP pylons, six spore traps, and three Sentries. The level descriptor contains no Beam Splitters.
 - **Estimated Target Time:** 5–8 minutes.
 
 ---
@@ -211,12 +216,12 @@ Exactly **6 levels** constitute the complete game, each featuring a distinct vis
 | Dimension | L1: Entrance | L2: Hyphae | L3: Labyrinth | L4: EMP Chambers | L5: Depths | L6: Core |
 |---|---|---|---|---|---|---|
 | **Primary Focus** | Controls & 1st Prism | Bridges & Splitters | Stealth & Spore Traps | Timing & EMP Locks | Multi-System Synthesis | Mastery & Convergence |
-| **Prisms / Routing** | 3 / introductory split | 5 / two splitters | 6 / maze and dual wavelength | 7 / three splitters and timed locks | 7 / multi-wavelength chain | 3 / three independent color lanes |
+| **Prisms / Routing** | 3 / introductory splitter | 5 / two splitters | 6 / maze and dual wavelength | 7 / timed locks | 7 / multi-wavelength chain | 3 / three independent color lanes |
 | **Portal Receptors** | 2 | 3 | 3 | 4 | 4 | 3 |
 | **Sentries / Patrol Speed** | 1 / 48 | 3 / 52–56 | 3 / 56–58 | 3 / 58–60 | 4 / 56–62 | 3 / 64–68 |
 | **Sentry Detection Time** | 1.4s | 1.3–1.35s | 1.25–1.3s | 1.2–1.25s | 1.2–1.25s | 1.1–1.15s |
 | **Spore Traps** | None | 2 | 4 | 2 | 4 | 6 |
-| **EMP Pylons / Prism Lock** | None | None | None | 2 cycle + 1 receptor / 3.6–3.8s cycle locks | 2 cycle + 1 receptor / 3.4–3.5s cycle locks | 3 staggered / 3.2s |
+| **EMP Pylons / Prism Lock** | None | None | None | 2 cycling + 1 receptor-triggered | 2 cycling + 1 receptor-triggered | 3 pylons |
 | **Checkpoints** | 1 early | 1 | 1 | 1 | 2 | 2 |
 
 ---
@@ -236,75 +241,20 @@ Exactly **6 levels** constitute the complete game, each featuring a distinct vis
 
 ### Save / Resume & Progression
 - Persists to `localStorage` under a versioned schema (`mycelium_periscope_save_v1`):
-  - Unlocked levels (1–6), completed levels, best clear times, zero-alert stealth badges.
-  - Active mid-run checkpoint resume state (level index, activated checkpoints, latched receptors) and user settings (audio volume/mute, accessibility flags).
+  - `highestUnlockedLevel`, per-level completion and best-time records, and `resumeRun` with level ID, checkpoint ID, latched receptor IDs, and elapsed time.
+  - Settings include master/SFX volume, mute, screen shake, high contrast, colorblind symbols, and reduced motion.
+  - Corrupt or unavailable browser storage is sanitized or handled with an in-memory fallback; memory-only progress does not survive a page reload.
 
 ### Accessibility
-- **100% Keyboard Operable:** Full focus management across menus and HUD without mouse input.
-- **High-Contrast Mode (`H`):** Boosts wall outlines, hazard borders, chasm edges, and Sentry vision cone boundaries.
+- **100% Keyboard Operable:** Menus and gameplay are operable without mouse input; the HUD provides on-screen status and keyboard prompts.
+- **High-Contrast Mode (`H`):** Enhances selected wall, hazard, and Sentry-vision outlines.
 - **Colorblind-Friendly Encoding:** Beams and receptors pair color with distinct geometric dash/symbol markers (Cyan = Circle/Solid, Amber = Triangle/Dashed, Magenta = Diamond/Double).
-- **Reduced Motion Option:** Disables screen shake, slows drifting spore particles, and replaces flashing telegraphs with steady opacity meters.
+- **Reduced Motion Option:** Suppresses screen shake and reduces or stabilizes selected animation and particle motion.
 
 ---
 
-## 9. Proposed Technical Architecture & Folder Structure
+## 9. Implemented Architecture and QA Status
 
-The codebase uses **vanilla JavaScript ES modules** (`<script type="module">`) with zero build-step dependencies, clean separation of simulation, rendering, level data, UI, and persistence.
+The implementation is a browser-native JavaScript ES-module project with no build step or external runtime dependencies. The current module inventory and run instructions are maintained in [ARCHITECTURE.md](ARCHITECTURE.md) and [README.md](../README.md); the project must be served over HTTP for module loading.
 
-```text
-Mycelium Periscope/
-├── index.html                  # Root HTML document mounting the 960x576 canvas & HUD
-├── README.md                   # Project overview & Phase 1 planning documentation
-├── docs/
-│   ├── GDD.md                  # Detailed Game Design Document (this file)
-│   └── ROADMAP.md              # Complete 30-phase / 30-commit development roadmap
-├── styles/
-│   └── main.css                # Dark atmospheric layout, aspect-ratio scaling, HUD & menu styles
-└── src/
-    ├── main.js                 # ES module entry point, bootstraps engine, audio & save state
-    ├── config.js               # Global constants (960x576, 32px tiles, 30x18 grid, timings)
-    ├── core/
-    │   ├── engine.js           # Fixed-timestep simulation loop & render dispatch
-    │   ├── input.js            # Keyboard-only input state, action mapping, repeat handling
-    │   ├── stateMachine.js     # Game states: TITLE, LEVEL_SELECT, PLAYING, PAUSED, WIN, FAIL
-    │   └── math.js             # Vector helpers, ray-segment intersections, angle snapping
-    ├── world/
-    │   ├── tilemap.js          # 30x18 chamber grid, tile types (wall, floor, chasm, cover)
-    │   └── camera.js           # Periscope peek offset & screen-shake transforms
-    ├── entities/
-    │   ├── player.js           # Player movement, collision sliding, sneak & lantern state
-    │   ├── prism.js            # Optical prism stalks, splitters, rotation & EMP lock state
-    │   ├── receptor.js         # Receptor nodes, charge timers, latched/live link triggers
-    │   ├── hyphaeBridge.js     # Hidden bridges & safe corridors toggled by receptors
-    │   ├── sentry.js           # Sentry patrol paths, vision cones & suspicion/pursuit AI
-    │   ├── empPylon.js         # EMP pylon timers, shockwave rings & alcove shielding
-    │   ├── sporeTrap.js        # Dormant spore pods, vibration checks & toxic clouds
-    │   └── exitPortal.js       # Seal checks, portal bloom animation & level exit trigger
-    ├── systems/
-    │   ├── optics.js           # Multi-bounce beam raycasting, splitting & receptor hit detection
-    │   ├── stealth.js          # Line-of-sight checks, detection gauge & alert escalation
-    │   ├── emp.js              # Pulse wave propagation & prism lock lifecycle
-    │   ├── progression.js      # Level transitions, checkpoints & victory tracking
-    │   ├── saveManager.js      # Versioned localStorage save/resume & settings persistence
-    │   └── accessibility.js    # High-contrast, colorblind symbols & reduced-motion state
-    ├── render/
-    │   ├── renderer.js         # Main canvas render pipeline (layers: world → beams → actors → FX)
-    │   ├── environmentRenderer.js # Fungal tiles, chasms, shadows & bioluminescent lighting
-    │   ├── playerRenderer.js   # Procedural scout sprite, periscope mast & lantern aura
-    │   ├── particles.js        # Ambient drifting spores, beam sparks & cloud motes
-    │   └── vfx.js              # EMP shockwave rings, portal blooms & stealth vignette
-    ├── audio/
-    │   ├── audioEngine.js      # Web Audio context lifecycle, master gain & mute controls
-    │   └── sfx.js              # Procedural chimes, footsteps, EMP hums, alerts & ambient beds
-    ├── ui/
-    │   ├── hud.js              # In-game keyboard prompts, seal status, detection & EMP timers
-    │   └── menus.js            # Keyboard-driven Title, Level Select, Pause, Help & End screens
-    └── levels/
-        ├── index.js            # Ordered registry of the exact 6 levels
-        ├── level1.js           # 1. The Fungal Entrance
-        ├── level2.js           # 2. The Hyphae Network
-        ├── level3.js           # 3. The Spore Labyrinth
-        ├── level4.js           # 4. The EMP Chambers
-        ├── level5.js           # 5. The Mycelium Depths
-        └── level6.js           # 6. The Mycelium Core
-```
+The Phase 29 QA run executed the browser suite (**76 passed, 0 failed, 0 skipped**) and a browser smoke check that loaded and rendered each level, exercised keyboard movement and pause, and reported no console/page errors. This verifies integration and startup, not complete level solvability or a full campaign playthrough. Sustained frame rate and audible output across devices were not benchmarked.

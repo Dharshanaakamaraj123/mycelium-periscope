@@ -1,6 +1,8 @@
 # Mycelium Periscope — 30-Phase Development Roadmap
 
-This roadmap defines the **exact 30 development phases** for **Mycelium Periscope**. Each completed phase corresponds to **exactly 1 dedicated Git commit** (30 separate commits total), keeping every milestone focused, verifiable, and self-contained.
+This roadmap defines the **exact 30 development phases** for **Mycelium Periscope**. The target commit messages below describe intended milestone commits; they are not evidence that a phase has been committed.
+
+**Current status:** Phases 1–29 are implemented in the working tree; Phase 30 (final integration and release preparation) remains. The latest committed milestone is Phase 28 (`d69dad4`). Phase 29 changes are intentionally uncommitted, and the Phase 29 QA did not include a complete six-level campaign playthrough. Verification entries below are acceptance targets unless actual results are explicitly stated.
 
 ---
 
@@ -24,19 +26,19 @@ This roadmap defines the **exact 30 development phases** for **Mycelium Periscop
 | **14** | Stealth and Detection Mechanics | Patrol → Suspicious → Alerted state machine, detection gauge, pursuit & capture reset (`src/systems/stealth.js`) | `feat: phase 14 stealth and detection mechanics` |
 | **15** | EMP System | Periodic EMP Pylons, expanding shockwaves, shielded alcoves & prism locking (`src/entities/empPylon.js`, `src/systems/emp.js`) | `feat: phase 15 emp pulse and prism locking system` |
 | **16** | Dormant Spore Traps | Vibration/proximity spore pods, `Shift` quiet bypass, telegraphing clouds & optical purification (`src/entities/sporeTrap.js`) | `feat: phase 16 dormant spore traps and hazards` |
-| **17** | Level 2 Development | Level 2: **The Hyphae Network** (`src/levels/level2.js`) | `feat: phase 17 level 2 the hyphae network` |
+| **17** | Level 2 Development | Level 2: **The Hyphae Network** (`src/levels/level2.js`; 3 sentries) | `feat: phase 17 level 2 the hyphae network` |
 | **18** | Level 3 Development | Level 3: **The Spore Labyrinth** (`src/levels/level3.js`) | `feat: phase 18 level 3 the spore labyrinth` |
 | **19** | Level 4 Development | Level 4: **The EMP Chambers** (`src/levels/level4.js`) | `feat: phase 19 level 4 the emp chambers` |
 | **20** | Level 5 Development | Level 5: **The Mycelium Depths** (`src/levels/level5.js`) | `feat: phase 20 level 5 the mycelium depths` |
 | **21** | Level 6 Development | Level 6: **The Mycelium Core** (`src/levels/level6.js`) | `feat: phase 21 level 6 the mycelium core` |
 | **22** | Level Progression and Save System | Chamber transitions, Exit Portal completion flow, checkpoints & `localStorage` save/resume (`src/systems/progression.js`, `src/systems/saveManager.js`) | `feat: phase 22 level progression and save system` |
 | **23** | Audio and Sound Effects | Procedural Web Audio synthesizer, ambient cavern drone & spatialized SFX (`src/audio/audioEngine.js`, `src/audio/sfx.js`) | `feat: phase 23 procedural web audio and sound effects` |
-| **24** | Visual Effects and Lighting | Optical glow layers, EMP distortion rings, spore cloud layering, portal blooms & screen shake (`src/render/vfx.js`) | `feat: phase 24 visual effects and dynamic lighting` |
+| **24** | Visual Effects and Lighting | Optical glow layers, EMP rings, spore clouds, portal blooms & screen shake (`src/render/vfx.js`) | `feat: phase 24 visual effects and dynamic lighting` |
 | **25** | UI, HUD and Accessibility | In-game HUD, contextual key prompts, High-Contrast (`H`), colorblind beam symbols & Reduced Motion (`src/ui/hud.js`, `src/systems/accessibility.js`) | `feat: phase 25 in-game hud and accessibility options` |
 | **26** | Game Balance and Difficulty | Tuning Sentry speeds, detection rates, EMP windows, spore radii & puzzle timing across Levels 1–6 | `tune: phase 26 game balance and difficulty curve` |
 | **27** | Gameplay Polish and Optimization | Frame pacing, raycast optimization, input responsiveness, transition polish & subtle animation tuning | `perf: phase 27 gameplay polish and optimization` |
 | **28** | Automated Testing and Bug Fixes | Solvability, optics, stealth, EMP, spore & save/resume test verification plus bug fixes | `test: phase 28 automated testing and bug fixes` |
-| **29** | Final QA and Documentation | Full keyboard-only QA pass across all 6 levels and final updates to `README.md`, `docs/GDD.md`, `docs/ROADMAP.md` | `docs: phase 29 final qa and documentation` |
+| **29** | Final QA and Documentation | Browser suite, six-level load/render smoke check, and updated `README.md`, `docs/GDD.md`, `docs/ARCHITECTURE.md`, and this roadmap | `docs: phase 29 final qa and documentation` |
 | **30** | Final Integration and Release Preparation | Final regression check, clean build verification & release readiness | `chore: phase 30 final integration and release preparation` |
 
 ---
@@ -124,9 +126,9 @@ This roadmap defines the **exact 30 development phases** for **Mycelium Periscop
 - **Verification:** Normal movement wakes pods, sneaking bypasses outer radii, erupting clouds apply hazards, and purified pods stay dormant.
 
 ### Phase 17: Level 2 Development
-- **Goal:** Build and verify **Level 2: The Hyphae Network**, featuring multi-chasm walkways, Beam Splitter routing, dual bridge receptors, and two patrolling Sentries.
+- **Goal:** Build and verify **Level 2: The Hyphae Network**, featuring multi-chasm walkways, Beam Splitter routing, dual bridge receptors, three Sentries, and spore traps.
 - **Deliverables:** `src/levels/level2.js`.
-- **Verification:** Level 2 is solvable without soft-locks and cleanly teaches splitter + stealth bridge crossings.
+- **Verification target:** Level 2 loads with the intended layout and entities. The Phase 29 checks confirmed descriptor validation and application loading; they did not establish full-level solvability.
 
 ### Phase 18: Level 3 Development
 - **Goal:** Build and verify **Level 3: The Spore Labyrinth**, introducing Dormant Spore Traps, optical purification corridors, narrow labyrinth sightlines, and three Sentries.
@@ -146,7 +148,7 @@ This roadmap defines the **exact 30 development phases** for **Mycelium Periscop
 ### Phase 21: Level 6 Development
 - **Goal:** Build and verify **Level 6: The Mycelium Core**, the finale chamber requiring simultaneous activation of three Core Anchor Receptors amid triple EMP relays, spore rings, and elite Sentries.
 - **Deliverables:** `src/levels/level6.js`.
-- **Verification:** Level 6 is 100% solvable and completes the six-level campaign cleanly.
+- **Verification target:** Level 6 loads and supports the final portal flow; full campaign solvability is not established by the Phase 29 checks.
 
 ### Phase 22: Level Progression and Save System
 - **Goal:** Implement multi-level progression transitions, mid-level checkpoints, Victory/Fail flows, and `localStorage` persistence for unlocked levels, best stats, resume state, and settings.
@@ -161,7 +163,7 @@ This roadmap defines the **exact 30 development phases** for **Mycelium Periscop
 ### Phase 24: Visual Effects and Lighting
 - **Goal:** Polish visual clarity and atmosphere with additive beam glows, prism spark bursts, EMP wave rings, toxic spore clouds, portal bloom particles, and subtle alert/EMP screen shake.
 - **Deliverables:** `src/render/vfx.js`, `src/render/environmentRenderer.js`, `src/render/particles.js`, `src/render/renderer.js`, and `src/main.js`.
-- **Verification:** All VFX enhance readability and sustain smooth 60 FPS performance at `960 × 576`.
+- **Verification target:** Effects should remain legible at `960 × 576`. Sustained 60 FPS performance has not been measured.
 
 ### Phase 25: UI, HUD and Accessibility
 - **Goal:** Implement the in-game HUD (level name, seal indicators, detection gauge, EMP countdown, contextual `[Q/E]` prompts) alongside High-Contrast (`H`), colorblind beam symbols, and Reduced Motion toggles.
@@ -171,24 +173,24 @@ This roadmap defines the **exact 30 development phases** for **Mycelium Periscop
 ### Phase 26: Game Balance and Difficulty
 - **Goal:** Playtest and tune Sentry patrol speeds, detection fill rates, EMP pulse/lock intervals, spore trap trigger radii, and puzzle sightlines across Levels 1–6.
 - **Deliverables:** Balanced parameters across `src/config.js` and `src/levels/level1.js`–`level6.js`.
-- **Verification:** Difficulty escalates smoothly from Level 1 to Level 6 with fair reaction windows and no unintended cheese or impossible timings.
+- **Verification target:** Difficulty should escalate fairly across all six levels. The Phase 29 load/render smoke check did not playtest every puzzle or timing window.
 
 ### Phase 27: Gameplay Polish and Optimization
 - **Goal:** Optimize raycasting, canvas draw calls, particle pooling, input buffering, and transition animations for consistently responsive 60 FPS gameplay.
 - **Deliverables:** Performance and feel refinements across `src/systems/`, `src/render/`, and `src/core/`.
-- **Verification:** Frame times remain well under 16 ms across dense levels (Levels 5 and 6) with crisp input feel.
+- **Verification target:** Preserve gameplay while reducing repeated work and allocations. No sustained frame-time or 60 FPS benchmark is claimed in this roadmap.
 
 ### Phase 28: Automated Testing and Bug Fixes
-- **Goal:** Run systematic automated/scripted checks covering optics reflections, prism locks, bridge safety timers, stealth LOS, spore triggers, save/resume serialization, and level solvability, fixing all discovered bugs.
+- **Goal:** Add automated checks for representative optics, prism locks, bridge safety, stealth, spore triggers, save/resume serialization, and level descriptors; fix confirmed defects.
 - **Deliverables:** Test suite/verification scripts and bug fixes across affected modules.
-- **Verification:** All tests pass and every reported edge case is resolved.
+- **Verification:** The current browser suite passes; its checks are not a proof of complete campaign solvability or exhaustive edge-case coverage.
 
 ### Phase 29: Final QA and Documentation
-- **Goal:** Perform full end-to-end keyboard-only QA across all 6 levels, menus, audio, save/resume, and accessibility modes; update `README.md`, `docs/GDD.md`, and `docs/ROADMAP.md` to match final shipped behavior.
-- **Deliverables:** Completed QA checklist and synchronized documentation.
-- **Verification:** Zero broken links, zero console errors, and documentation matches actual controls and behavior.
+- **Goal:** Run the automated browser suite, verify level loading/progression and keyboard behavior, check startup/rendering, and synchronize documentation with implemented behavior.
+- **Deliverables:** Updated `README.md`, `docs/GDD.md`, `docs/ARCHITECTURE.md`, this roadmap, and test instructions where needed.
+- **Verification performed:** 76 browser checks passed, 0 failed, 0 skipped. The browser smoke check loaded/rendered all six levels, exercised movement and pause, and reported no console/page errors. Full campaign playthrough, sustained performance, and cross-device audible output were not tested.
 
 ### Phase 30: Final Integration and Release Preparation
-- **Goal:** Conduct final repository cleanliness check, verify full 6-level playthrough on clean `localStorage`, and prepare the final release state.
+- **Goal:** Conduct final repository regression and release checks, including a complete six-level playthrough on clean `localStorage`, then prepare the release state.
 - **Deliverables:** Clean, integrated, release-ready codebase and final release notes in `README.md`.
 - **Verification:** All 30 phases complete, all 6 levels verified end-to-end on `960 × 576` with keyboard-only controls.
