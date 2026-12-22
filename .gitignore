@@ -21,4 +21,5 @@ temp/
 # Optional local tooling / coverage output
 node_modules/
 coverage/
-dist/
+dist/*
+!dist/game.bundle.js
