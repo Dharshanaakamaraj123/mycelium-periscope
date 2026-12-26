@@ -147,25 +147,71 @@ export function findNearestInteractablePrism(player, prisms = [], tilemap = null
   return nearest;
 }
 
-export function handlePrismInteraction(player, prisms = [], input = null, tilemap = null) {
+export function findHoveredReachablePrism(player, prisms = [], pointerWorld = null, tilemap = null) {
+  if (!player || !pointerWorld || !Number.isFinite(pointerWorld.x) || !Number.isFinite(pointerWorld.y)) {
+    return null;
+  }
+  let best = null;
+  let bestDistSq = Infinity;
+  for (let i = 0; i < prisms.length; i += 1) {
+    const prism = prisms[i];
+    if (!prism || !hasClearPrismReach(player, prism, tilemap)) {
+      continue;
+    }
+    const hitRadius = (prism.radius ?? PRISM_CONFIG.radius) + 16;
+    const dx = prism.x - pointerWorld.x;
+    const dy = prism.y - pointerWorld.y;
+    const distSq = dx * dx + dy * dy;
+    if (distSq <= hitRadius * hitRadius && distSq < bestDistSq) {
+      bestDistSq = distSq;
+      best = prism;
+    }
+  }
+  return best;
+}
+
+export function handlePrismInteraction(
+  player,
+  prisms = [],
+  input = null,
+  tilemap = null,
+  pointerWorld = null
+) {
   const nearest = findNearestInteractablePrism(player, prisms, tilemap);
-  if (!nearest || !input || typeof input.wasPressed !== 'function') {
-    return { prism: nearest, rotated: false, direction: 0 };
+  const hovered = findHoveredReachablePrism(player, prisms, pointerWorld, tilemap);
+  const targetPrism = hovered ?? nearest;
+  if (hovered && nearest && hovered !== nearest) {
+    nearest.isHighlighted = false;
+    hovered.isHighlighted = true;
+  }
+
+  if (!targetPrism || !input) {
+    return { prism: targetPrism, hovered, rotated: false, direction: 0 };
   }
 
   let direction = 0;
-  if (input.wasPressed('ROTATE_CW')) {
-    direction = 1;
-  } else if (input.wasPressed('ROTATE_CCW')) {
-    direction = -1;
+  if (typeof input.wasPressed === 'function') {
+    if (input.wasPressed('ROTATE_CW')) {
+      direction = 1;
+    } else if (input.wasPressed('ROTATE_CCW')) {
+      direction = -1;
+    }
+  }
+
+  if (direction === 0 && hovered) {
+    if (typeof input.wasLeftClicked === 'function' && input.wasLeftClicked()) {
+      direction = 1;
+    } else if (typeof input.wasRightClicked === 'function' && input.wasRightClicked()) {
+      direction = -1;
+    }
   }
 
   if (direction === 0) {
-    return { prism: nearest, rotated: false, direction: 0 };
+    return { prism: targetPrism, hovered, rotated: false, direction: 0 };
   }
 
-  const rotated = rotatePrism(nearest, direction);
-  return { prism: nearest, rotated, direction };
+  const rotated = rotatePrism(targetPrism, direction);
+  return { prism: targetPrism, hovered, rotated, direction };
 }
 
 export function updatePrisms(prisms = [], dt) {

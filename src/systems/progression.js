@@ -39,6 +39,12 @@ export function validateLevelDescriptor(level) {
   if (!isWalkable(level.spawn)) {
     throw new Error(`Level ${level.id} (${level.name}) has a blocked or out-of-bounds spawn.`);
   }
+  if (
+    level.timeLimitSec !== undefined &&
+    (typeof level.timeLimitSec !== 'number' || !Number.isFinite(level.timeLimitSec) || level.timeLimitSec <= 0)
+  ) {
+    throw new Error(`Level ${level.id} (${level.name}) has an invalid timeLimitSec.`);
+  }
   const checkpointIds = new Set();
   for (const checkpoint of level.checkpoints ?? []) {
     if (
@@ -145,12 +151,13 @@ export function saveResumeProgress(saveManager, levelId, checkpoint = null, elap
     throw new TypeError('A SaveManager is required to persist run progress.');
   }
   const data = saveManager.load();
+  const effectiveCap = Math.max(LEVEL_COUNT, data.highestUnlockedLevel || LEVEL_COUNT);
   const run = sanitizeResumeRun(
     createResumeRun(levelId, checkpoint, elapsedSec),
-    data.highestUnlockedLevel
+    effectiveCap
   );
   if (!run) {
-    throw new Error(`Cannot save progress for locked level ${String(levelId)}.`);
+    throw new Error(`Cannot save progress for invalid level ${String(levelId)}.`);
   }
   data.resumeRun = run;
   return saveManager.save(data);
@@ -166,8 +173,8 @@ export function recordLevelCompletion(saveManager, levelId, elapsedSec = 0) {
   }
 
   const data = saveManager.load();
-  if (level.id > data.highestUnlockedLevel) {
-    throw new Error(`Cannot complete locked level ${level.id}.`);
+  if (level.id < 1 || level.id > LEVEL_COUNT) {
+    throw new Error(`Cannot complete invalid level ${level.id}.`);
   }
   const key = String(level.id);
   const previous = data.levels[key] ?? {};

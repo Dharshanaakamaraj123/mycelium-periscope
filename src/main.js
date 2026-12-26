@@ -30,6 +30,7 @@ import { Player } from './entities/player.js';
 import {
   createEmitter,
   createPrism,
+  findHoveredReachablePrism,
   handlePrismInteraction,
   updatePrisms,
 } from './entities/prism.js';
@@ -37,7 +38,7 @@ import { createReceptor, updateReceptors } from './entities/receptor.js';
 import { createSentry, updateSentries } from './entities/sentry.js';
 import { createSporeTrap, updateSporeTraps } from './entities/sporeTrap.js';
 import { Renderer } from './render/renderer.js';
-import { createEmpState, updateEmpSystem } from './systems/emp.js';
+import { activatePlayerEmp, createEmpState, updateEmpSystem } from './systems/emp.js';
 import { computeOpticalBeams } from './systems/optics.js';
 import {
   getTotalLevels,
@@ -48,7 +49,7 @@ import {
 } from './systems/progression.js';
 import { SaveManager } from './systems/saveManager.js';
 import { createStealthState, updateStealthSystem } from './systems/stealth.js';
-import { renderHud } from './ui/hud.js';
+import { getHudButtons, renderHud } from './ui/hud.js';
 import { MENU_SCREENS, MenuManager } from './ui/menus.js';
 import { Camera } from './world/camera.js';
 import { Tilemap } from './world/tilemap.js';
@@ -84,23 +85,55 @@ function hydrateChamberWorld(level) {
   };
 }
 
-function renderPlaceholderOverlay(ctx, title, subtitle, hint) {
+function renderOverlayButton(ctx, cx, y, w, h, label, hovered) {
   ctx.save();
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = hovered ? 'rgba(20, 52, 64, 0.96)' : 'rgba(11, 20, 32, 0.9)';
+  ctx.fillRect(cx - w / 2, y, w, h);
+  ctx.strokeStyle = hovered ? '#5cf5df' : 'rgba(66, 118, 138, 0.78)';
+  ctx.lineWidth = hovered ? 1.8 : 1.1;
+  ctx.strokeRect(cx - w / 2, y, w, h);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = hovered ? '#eefcf9' : '#d2e4f0';
+  ctx.font = '600 14px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(hovered ? `›  ${label}  ‹` : label, cx, Math.round(y + h / 2 + 5));
+  ctx.restore();
+}
+
+function renderPlaceholderOverlay(
+  ctx,
+  title,
+  subtitle,
+  hint,
+  buttons = null,
+  hoveredBtnIndex = -1
+) {
+  ctx.save();
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = 'transparent';
   ctx.fillStyle = '#070a10';
   ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#3be8d0';
+  ctx.fillStyle = '#5cf5df';
   ctx.font = '700 28px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(title, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 24);
+  ctx.fillText(title, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 54);
 
-  ctx.fillStyle = '#9bb6c9';
+  ctx.fillStyle = '#dbe9f4';
   ctx.font = '400 15px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(subtitle, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 10);
+  ctx.fillText(subtitle, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 18);
 
-  ctx.fillStyle = '#7f95aa';
+  if (Array.isArray(buttons)) {
+    for (let i = 0; i < buttons.length; i += 1) {
+      const btn = buttons[i];
+      renderOverlayButton(ctx, btn.cx, btn.y, btn.w, btn.h, btn.label, hoveredBtnIndex === i);
+    }
+  }
+
+  ctx.fillStyle = '#adc4d6';
   ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(hint, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 46);
+  ctx.fillText(hint, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 96);
   ctx.restore();
 }
 
@@ -118,9 +151,54 @@ function renderFatalError(ctx, message) {
 
 function registerApplicationStates(
   stateMachine,
-  { menuManager, input, player, camera, renderer, worldState, audioEngine, sfx, saveManager, announce }
+  { menuManager, input, player, camera, renderer, worldState, audioEngine, sfx, saveManager, announce, canvas }
 ) {
-  // Zero-allocation input proxy while player holds Tab/C to peek behind cover.
+  const combinedMoveVector = { x: 0, y: 0 };
+  const combinedInputProxy = {
+    isDown: (action) => {
+      if (input.isDown(action)) {
+        return true;
+      }
+      if (action === 'PEEK' && input.isRightDown() && !worldState.hoveredPrism) {
+        return true;
+      }
+      return false;
+    },
+    wasPressed: (action) => input.wasPressed(action),
+    getMoveVector: () => {
+      const kb = input.getMoveVector();
+      if (kb.x !== 0 || kb.y !== 0) {
+        return kb;
+      }
+      if (input.isLeftDown() && worldState.pointerMoveEnabled) {
+        const ptr = input.getPointer();
+        const worldPt = camera.screenToWorld(ptr.x, ptr.y);
+        const dx = worldPt.x - player.x;
+        const dy = worldPt.y - player.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 8) {
+          combinedMoveVector.x = dx / dist;
+          combinedMoveVector.y = dy / dist;
+          return combinedMoveVector;
+        }
+      }
+      if (input.isRightDown() && !worldState.hoveredPrism) {
+        const ptr = input.getPointer();
+        const worldPt = camera.screenToWorld(ptr.x, ptr.y);
+        const dx = worldPt.x - player.x;
+        const dy = worldPt.y - player.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 6) {
+          combinedMoveVector.x = dx / dist;
+          combinedMoveVector.y = dy / dist;
+          return combinedMoveVector;
+        }
+      }
+      return ZERO_MOVE_VECTOR;
+    },
+  };
+
+  // Zero-allocation input proxy while player holds Tab/C or Right-Click to peek behind cover.
   const peekAnchorInput = {
     isDown: (action) => action === 'SNEAK' && input.isDown('SNEAK'),
     wasPressed: (action) => action === 'LANTERN' && input.wasPressed('LANTERN'),
@@ -136,6 +214,22 @@ function registerApplicationStates(
     levelId: 1,
     levelName: 'The Fungal Entrance',
     reason: 'Spotted and intercepted by a Spore-Watcher Sentry.',
+    timedOut: false,
+  };
+  let overlayHoverIdx = -1;
+  const setCursor = (cursor) => {
+    if (canvas && canvas.style) {
+      canvas.style.cursor = cursor;
+    }
+  };
+  const findHoveredButton = (buttons, x, y) => {
+    for (let i = 0; i < buttons.length; i += 1) {
+      const b = buttons[i];
+      if (x >= b.cx - b.w / 2 && x <= b.cx + b.w / 2 && y >= b.y && y <= b.y + b.h) {
+        return i;
+      }
+    }
+    return -1;
   };
   const frameEvents = [];
   const sentryUpdateContext = { tilemap: null };
@@ -143,7 +237,7 @@ function registerApplicationStates(
     target: player,
     worldWidth: CANVAS_WIDTH,
     worldHeight: CANVAS_HEIGHT,
-    input,
+    input: combinedInputProxy,
     screenShakeEnabled: true,
   };
   const renderFrameOptions = {
@@ -161,11 +255,17 @@ function registerApplicationStates(
   const menuStateHandler = {
     enter: () => {
       input.clear();
+      setCursor('default');
     },
     exit: () => {
       input.clear();
     },
     handleKeyDown: (event) => menuManager.handleKeyDown(event),
+    handlePointer: (event) => {
+      const res = menuManager.handlePointer(event);
+      setCursor(res?.cursor ?? 'default');
+      return Boolean(res?.handled);
+    },
     update: (dt) => menuManager.update(dt),
     render: (ctx) => menuManager.render(ctx),
   };
@@ -173,8 +273,9 @@ function registerApplicationStates(
   stateMachine.register(GAME_STATES.TITLE, menuStateHandler);
   stateMachine.register(GAME_STATES.LEVEL_SELECT, menuStateHandler);
 
-  const initializeChamber = (level, { checkpoint = null, elapsedSec = 0 } = {}) => {
+  const initializeChamber = (level, { checkpoint = null, elapsedSec = 0, timeRemainingSec = null } = {}) => {
     const hydrated = hydrateChamberWorld(level);
+    const limit = typeof level?.timeLimitSec === 'number' && level.timeLimitSec > 0 ? level.timeLimitSec : 180;
     worldState.level = level;
     worldState.tilemap = hydrated.tilemap;
     worldState.emitters = hydrated.emitters;
@@ -189,6 +290,13 @@ function registerApplicationStates(
     worldState.emp = createEmpState(level);
     worldState.activeCheckpoint = checkpoint;
     worldState.runElapsedSec = elapsedSec;
+    worldState.timeRemainingSec =
+      typeof timeRemainingSec === 'number' && Number.isFinite(timeRemainingSec)
+        ? Math.max(0, timeRemainingSec)
+        : Math.max(20, limit - elapsedSec);
+    worldState.hoveredHudId = null;
+    worldState.hoveredPrism = null;
+    worldState.pointerMoveEnabled = false;
     worldState.runSaveTimer = 0;
     worldState.footstepTimer = 0;
     worldState.audioActiveReceptors = new Set(
@@ -284,20 +392,104 @@ function registerApplicationStates(
           }
         }
 
+        const limit = typeof level?.timeLimitSec === 'number' && level.timeLimitSec > 0 ? level.timeLimitSec : 180;
+        let restoredRemaining = null;
+        if (keepCheckpoint) {
+          restoredRemaining = failInfo.timedOut
+            ? Math.max(45, Math.round(limit * 0.5))
+            : Math.max(30, worldState.timeRemainingSec);
+        }
+
         initializeChamber(level, {
           checkpoint,
           elapsedSec: keepCheckpoint
             ? worldState.runElapsedSec
             : resumeRun?.elapsedSec ?? 0,
+          timeRemainingSec: restoredRemaining,
         });
         persistCurrentRun();
       }
+      setCursor('crosshair');
     },
     exit: () => {
       input.clear();
       player.stopMotion();
       player.isPeeking = false;
       camera.isPeeking = false;
+      worldState.pointerMoveEnabled = false;
+      worldState.hoveredHudId = null;
+      worldState.hoveredPrism = null;
+    },
+    handlePointer: (event) => {
+      if (!event) {
+        return false;
+      }
+      if (event.type === 'leave') {
+        worldState.hoveredHudId = null;
+        worldState.hoveredPrism = null;
+        worldState.pointerMoveEnabled = false;
+        setCursor('default');
+        return false;
+      }
+
+      const hudButtons = getHudButtons(worldState);
+      let hudHit = null;
+      for (let i = 0; i < hudButtons.length; i += 1) {
+        const b = hudButtons[i];
+        if (event.x >= b.x && event.x <= b.x + b.w && event.y >= b.y && event.y <= b.y + b.h) {
+          hudHit = b.id;
+          break;
+        }
+      }
+      worldState.hoveredHudId = hudHit;
+
+      const worldPt = camera.screenToWorld(event.x, event.y);
+      const hoveredPrism = findHoveredReachablePrism(
+        player,
+        worldState.prisms,
+        worldPt,
+        worldState.tilemap
+      );
+      worldState.hoveredPrism = hoveredPrism;
+
+      if (event.type === 'down' && event.button === 0) {
+        if (hudHit === 'pause') {
+          persistCurrentRun();
+          stateMachine.transition(GAME_STATES.PAUSED);
+          return true;
+        }
+        if (hudHit === 'mute') {
+          const muted = audioEngine.toggleMute();
+          menuManager.setMuted(muted);
+          sfx.processEvents([{ type: 'muteToggle' }], worldState);
+          announce(muted ? 'Audio muted.' : 'Audio unmuted.');
+          worldState.pointerMoveEnabled = false;
+          return true;
+        }
+        if (hudHit === 'lantern') {
+          player.toggleLantern();
+          worldState.pointerMoveEnabled = false;
+          return true;
+        }
+        if (hudHit === 'emp') {
+          const fired = activatePlayerEmp(worldState);
+          if (fired) {
+            renderer.emitEmpBurst(player.x, player.y);
+            sfx.processEvents([{ type: 'empPlayer', x: player.x }], worldState);
+            if (menuManager.settings.screenShake && !menuManager.settings.reducedMotion) {
+              camera.addShake(0.28);
+            }
+          }
+          worldState.pointerMoveEnabled = false;
+          return true;
+        }
+        worldState.pointerMoveEnabled = !hoveredPrism;
+      } else if (event.type === 'up' && event.button === 0) {
+        worldState.pointerMoveEnabled = false;
+      }
+
+      setCursor(hudHit || hoveredPrism ? 'pointer' : 'crosshair');
+      return Boolean(hudHit || hoveredPrism);
     },
     update: (dt) => {
       sfx.update(dt);
@@ -313,6 +505,20 @@ function registerApplicationStates(
         return;
       }
       worldState.runElapsedSec += dt;
+      worldState.timeRemainingSec = Math.max(0, worldState.timeRemainingSec - dt);
+      if (worldState.timeRemainingSec === 0) {
+        frameEvents.length = 0;
+        frameEvents.push({ type: 'capture', x: player.x });
+        sfx.processEvents(frameEvents, worldState);
+        frameEvents.length = 0;
+        stateMachine.transition(GAME_STATES.FAIL, {
+          levelId: worldState.level?.id ?? 1,
+          levelName: worldState.level?.name ?? 'The Fungal Entrance',
+          reason: 'Chamber time limit expired before reaching the Exit Portal.',
+          timedOut: true,
+        });
+        return;
+      }
       worldState.runSaveTimer += dt;
       if (worldState.runSaveTimer >= 5) {
         worldState.runSaveTimer %= 5;
@@ -326,12 +532,19 @@ function registerApplicationStates(
       const tilemap = worldState.tilemap;
       const prisms = worldState.prisms;
       const bridges = worldState.bridges;
+      const ptr = input.getPointer();
+      const pointerWorld = ptr?.inside ? camera.screenToWorld(ptr.x, ptr.y) : null;
+      const hoveredPrism = pointerWorld
+        ? findHoveredReachablePrism(player, prisms, pointerWorld, tilemap)
+        : null;
+      worldState.hoveredPrism = hoveredPrism;
+
       frameEvents.length = 0;
-      const peeking = input.isDown('PEEK');
+      const peeking = input.isDown('PEEK') || (input.isRightDown() && !hoveredPrism);
       player.isPeeking = peeking;
 
       // Hold position safely behind cover while Periscope Peek is active.
-      player.update(dt, peeking ? peekAnchorInput : input, {
+      player.update(dt, peeking ? peekAnchorInput : combinedInputProxy, {
         tilemap,
         prisms,
         activeBridges: bridges,
@@ -350,7 +563,13 @@ function registerApplicationStates(
         worldState.footstepTimer = 0;
       }
 
-      const interaction = handlePrismInteraction(player, prisms, peeking ? null : input, tilemap);
+      const interaction = handlePrismInteraction(
+        player,
+        prisms,
+        peeking ? null : input,
+        tilemap,
+        pointerWorld
+      );
       if (interaction?.rotated) {
         frameEvents.push({
           type: 'prismRotated',
@@ -513,14 +732,35 @@ function registerApplicationStates(
     render: (ctx) => renderGameFrame(ctx),
   });
 
+  const pauseButtons = [
+    { cx: CANVAS_WIDTH / 2 - 120, y: CANVAS_HEIGHT / 2 + 12, w: 210, h: 38, label: 'Resume Game' },
+    { cx: CANVAS_WIDTH / 2 + 120, y: CANVAS_HEIGHT / 2 + 12, w: 210, h: 38, label: 'Return to Title' },
+  ];
+
   stateMachine.register(GAME_STATES.PAUSED, {
     enter: () => {
       input.clear();
       player.stopMotion();
       player.isPeeking = false;
       camera.isPeeking = false;
+      overlayHoverIdx = 0;
+      setCursor('default');
     },
     exit: () => input.clear(),
+    handlePointer: (event) => {
+      const idx = findHoveredButton(pauseButtons, event.x, event.y);
+      overlayHoverIdx = idx >= 0 ? idx : overlayHoverIdx;
+      setCursor(idx >= 0 ? 'pointer' : 'default');
+      if (event.type === 'down' && event.button === 0 && idx >= 0) {
+        if (idx === 0) {
+          stateMachine.transition(GAME_STATES.PLAYING);
+        } else {
+          stateMachine.transition(GAME_STATES.TITLE);
+        }
+        return true;
+      }
+      return idx >= 0;
+    },
     update: () => {
       if (input.wasPressed('PAUSE')) {
         stateMachine.transition(GAME_STATES.PLAYING);
@@ -531,18 +771,42 @@ function registerApplicationStates(
     render: (ctx) => {
       renderGameFrame(ctx);
       ctx.save();
-      ctx.fillStyle = 'rgba(4, 6, 11, 0.72)';
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = 'transparent';
+      ctx.fillStyle = 'rgba(4, 6, 11, 0.78)';
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+      ctx.fillStyle = 'rgba(8, 13, 22, 0.94)';
+      ctx.fillRect(CANVAS_WIDTH / 2 - 260, CANVAS_HEIGHT / 2 - 78, 520, 168);
+      ctx.strokeStyle = 'rgba(59, 232, 208, 0.55)';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(CANVAS_WIDTH / 2 - 260, CANVAS_HEIGHT / 2 - 78, 520, 168);
+
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#3be8d0';
+      ctx.fillStyle = '#5cf5df';
       ctx.font = '700 28px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText('PAUSED', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 18);
-      ctx.fillStyle = '#9bb6c9';
-      ctx.font = '500 14px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText('[Esc / P] Resume   •   [Enter / Space] Return to Title', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 18);
+      ctx.fillText('PAUSED', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 30);
+
+      for (let i = 0; i < pauseButtons.length; i += 1) {
+        const b = pauseButtons[i];
+        renderOverlayButton(ctx, b.cx, b.y, b.w, b.h, b.label, overlayHoverIdx === i);
+      }
+
+      ctx.fillStyle = '#b9cfe0';
+      ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(
+        '[Esc / P] Resume   •   [Enter / Space] Title   •   Click Button',
+        CANVAS_WIDTH / 2,
+        CANVAS_HEIGHT / 2 + 76
+      );
       ctx.restore();
     },
   });
+
+  const clearButtons = [
+    { cx: CANVAS_WIDTH / 2 - 125, y: CANVAS_HEIGHT / 2 + 24, w: 220, h: 40, label: 'Continue' },
+    { cx: CANVAS_WIDTH / 2 + 125, y: CANVAS_HEIGHT / 2 + 24, w: 220, h: 40, label: 'Return to Title' },
+  ];
 
   stateMachine.register(GAME_STATES.CHAMBER_CLEAR, {
     enter: (_prev, payload) => {
@@ -556,8 +820,29 @@ function registerApplicationStates(
         levelName: level.name,
         nextLevelId: level.id < getTotalLevels() ? level.id + 1 : null,
       };
+      clearButtons[0].label = clearedChamberInfo.nextLevelId ? 'Next Chamber' : 'Campaign Victory';
+      overlayHoverIdx = 0;
+      setCursor('default');
     },
     exit: () => input.clear(),
+    handlePointer: (event) => {
+      const idx = findHoveredButton(clearButtons, event.x, event.y);
+      overlayHoverIdx = idx >= 0 ? idx : overlayHoverIdx;
+      setCursor(idx >= 0 ? 'pointer' : 'default');
+      if (event.type === 'down' && event.button === 0 && idx >= 0) {
+        if (idx === 0) {
+          if (clearedChamberInfo.nextLevelId) {
+            stateMachine.transition(GAME_STATES.PLAYING, { levelId: clearedChamberInfo.nextLevelId });
+          } else {
+            stateMachine.transition(GAME_STATES.WIN);
+          }
+        } else {
+          stateMachine.transition(GAME_STATES.TITLE);
+        }
+        return true;
+      }
+      return idx >= 0;
+    },
     update: () => {
       if (input.wasPressed('CONFIRM')) {
         if (clearedChamberInfo.nextLevelId) {
@@ -576,17 +861,37 @@ function registerApplicationStates(
         ctx,
         `CHAMBER 0${clearedChamberInfo.levelId} CLEARED`,
         clearedChamberInfo.nextLevelId
-          ? `${clearedChamberInfo.levelName} complete! Chamber 0${clearedChamberInfo.nextLevelId} unlocked.`
+          ? `${clearedChamberInfo.levelName} complete! Chamber 0${clearedChamberInfo.nextLevelId} awaits.`
           : `${clearedChamberInfo.levelName} complete! The campaign is complete.`,
         clearedChamberInfo.nextLevelId
-          ? '[Enter / Space] Continue   •   [Esc / P] Return to Title'
-          : '[Enter / Space] Victory   •   [Esc / P] Return to Title'
+          ? '[Enter / Space / Click] Next Chamber   •   [Esc / P] Title'
+          : '[Enter / Space / Click] Victory   •   [Esc / P] Title',
+        clearButtons,
+        overlayHoverIdx
       ),
   });
 
+  const winButtons = [
+    { cx: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 + 24, w: 240, h: 40, label: 'Return to Title' },
+  ];
+
   stateMachine.register(GAME_STATES.WIN, {
-    enter: () => input.clear(),
+    enter: () => {
+      input.clear();
+      overlayHoverIdx = 0;
+      setCursor('default');
+    },
     exit: () => input.clear(),
+    handlePointer: (event) => {
+      const idx = findHoveredButton(winButtons, event.x, event.y);
+      overlayHoverIdx = idx >= 0 ? idx : overlayHoverIdx;
+      setCursor(idx >= 0 ? 'pointer' : 'default');
+      if (event.type === 'down' && event.button === 0 && idx === 0) {
+        stateMachine.transition(GAME_STATES.TITLE);
+        return true;
+      }
+      return idx >= 0;
+    },
     update: () => {
       if (input.wasPressed('CONFIRM') || input.wasPressed('PAUSE')) {
         stateMachine.transition(GAME_STATES.TITLE);
@@ -597,9 +902,16 @@ function registerApplicationStates(
         ctx,
         'MYCELIUM CORE RESTORED',
         'All six chambers complete. Campaign progress saved.',
-        '[Enter / Space / Esc] Return to Title'
+        '[Enter / Space / Esc / Click] Return to Title',
+        winButtons,
+        overlayHoverIdx
       ),
   });
+
+  const failButtons = [
+    { cx: CANVAS_WIDTH / 2 - 125, y: CANVAS_HEIGHT / 2 + 34, w: 220, h: 38, label: 'Retry Chamber' },
+    { cx: CANVAS_WIDTH / 2 + 125, y: CANVAS_HEIGHT / 2 + 34, w: 220, h: 38, label: 'Return to Title' },
+  ];
 
   stateMachine.register(GAME_STATES.FAIL, {
     enter: (_prev, payload) => {
@@ -611,13 +923,30 @@ function registerApplicationStates(
         levelId: payload?.levelId ?? worldState.level?.id ?? 1,
         levelName: payload?.levelName ?? worldState.level?.name ?? 'The Fungal Entrance',
         reason: payload?.reason || 'Spotted and intercepted by a Spore-Watcher Sentry.',
+        timedOut: Boolean(payload?.timedOut),
       };
+      overlayHoverIdx = 0;
+      setCursor('default');
       persistCurrentRun();
       announce(
-        `Scout compromised in ${failInfo.levelName}. ${failInfo.reason} Press R, Enter, or Space to retry, or Escape to return to title.`
+        `Scout compromised in ${failInfo.levelName}. ${failInfo.reason} Press R, Enter, Space, or click Retry to retry, or Escape to return to title.`
       );
     },
     exit: () => input.clear(),
+    handlePointer: (event) => {
+      const idx = findHoveredButton(failButtons, event.x, event.y);
+      overlayHoverIdx = idx >= 0 ? idx : overlayHoverIdx;
+      setCursor(idx >= 0 ? 'pointer' : 'default');
+      if (event.type === 'down' && event.button === 0 && idx >= 0) {
+        if (idx === 0) {
+          stateMachine.transition(GAME_STATES.PLAYING, { levelId: failInfo.levelId });
+        } else {
+          stateMachine.transition(GAME_STATES.TITLE);
+        }
+        return true;
+      }
+      return idx >= 0;
+    },
     update: () => {
       if (input.wasPressed('RESTART') || input.wasPressed('CONFIRM')) {
         stateMachine.transition(GAME_STATES.PLAYING, { levelId: failInfo.levelId });
@@ -628,38 +957,45 @@ function registerApplicationStates(
     render: (ctx) => {
       renderGameFrame(ctx, null);
       ctx.save();
-      ctx.fillStyle = 'rgba(14, 4, 8, 0.78)';
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = 'transparent';
+      ctx.fillStyle = 'rgba(14, 4, 8, 0.8)';
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-      ctx.fillStyle = 'rgba(8, 10, 16, 0.9)';
-      ctx.fillRect(CANVAS_WIDTH / 2 - 270, CANVAS_HEIGHT / 2 - 86, 540, 172);
-      ctx.strokeStyle = 'rgba(255, 90, 95, 0.55)';
+      ctx.fillStyle = 'rgba(8, 10, 16, 0.94)';
+      ctx.fillRect(CANVAS_WIDTH / 2 - 280, CANVAS_HEIGHT / 2 - 96, 560, 206);
+      ctx.strokeStyle = 'rgba(255, 90, 95, 0.65)';
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(CANVAS_WIDTH / 2 - 270, CANVAS_HEIGHT / 2 - 86, 540, 172);
+      ctx.strokeRect(CANVAS_WIDTH / 2 - 280, CANVAS_HEIGHT / 2 - 96, 560, 206);
 
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#ff5a5f';
-      ctx.font = '800 26px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText('SCOUT COMPROMISED', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 36);
+      ctx.fillStyle = '#ff666b';
+      ctx.font = '700 26px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText('SCOUT COMPROMISED', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 48);
 
-      ctx.fillStyle = '#d3e1ee';
-      ctx.font = '600 13.5px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = '#e2eff8';
+      ctx.font = '600 14px "Segoe UI", system-ui, sans-serif';
       ctx.fillText(
         `Chamber 0${failInfo.levelId} · ${failInfo.levelName}`,
         CANVAS_WIDTH / 2,
-        CANVAS_HEIGHT / 2 - 6
+        CANVAS_HEIGHT / 2 - 18
       );
 
-      ctx.fillStyle = '#9bb6c9';
+      ctx.fillStyle = '#c0d4e3';
       ctx.font = '400 13px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText(failInfo.reason, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 18);
+      ctx.fillText(failInfo.reason, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 8, 520);
 
-      ctx.fillStyle = '#3be8d0';
-      ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
+      for (let i = 0; i < failButtons.length; i += 1) {
+        const b = failButtons[i];
+        renderOverlayButton(ctx, b.cx, b.y, b.w, b.h, b.label, overlayHoverIdx === i);
+      }
+
+      ctx.fillStyle = '#b9cfe0';
+      ctx.font = '500 12px "Segoe UI", system-ui, sans-serif';
       ctx.fillText(
-        '[R / Enter / Space] Retry Chamber   •   [Esc / P] Return to Title',
+        '[R / Enter / Space / Click] Retry   •   [Esc / P] Return to Title',
         CANVAS_WIDTH / 2,
-        CANVAS_HEIGHT / 2 + 58
+        CANVAS_HEIGHT / 2 + 94
       );
       ctx.restore();
     },
@@ -705,6 +1041,10 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     emp: createEmpState(initialLevel),
     activeCheckpoint: null,
     runElapsedSec: 0,
+    timeRemainingSec: initialLevel?.timeLimitSec ?? 180,
+    hoveredHudId: null,
+    hoveredPrism: null,
+    pointerMoveEnabled: false,
     runSaveTimer: 0,
     footstepTimer: 0,
     audioActiveReceptors: new Set(),
@@ -803,6 +1143,7 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
     sfx,
     saveManager,
     announce,
+    canvas,
   });
 
   input.setRawKeyListener((event) => {
@@ -818,6 +1159,13 @@ export function createApplication({ canvas, a11yStatus = null } = {}) {
       announce(`High-Contrast Mode ${enabled ? 'enabled' : 'disabled'}.`);
     }
     stateMachine.handleKeyDown(event);
+  });
+
+  input.setRawPointerListener((event) => {
+    if (event.type === 'down') {
+      audioEngine.unlock();
+    }
+    stateMachine.handlePointer(event);
   });
 
   const engine = new Engine({

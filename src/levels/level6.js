@@ -11,6 +11,7 @@ export const level6 = {
   id: 6,
   name: 'The Mycelium Core',
   status: 'playable',
+  timeLimitSec: 480,
   introHint:
     'Wake the West Relay, then route Cyan north, Amber east, and Magenta south into all three Core Anchors. Time EMP locks and use [X] against elite Sentries.',
   palette: {

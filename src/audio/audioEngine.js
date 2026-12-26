@@ -19,10 +19,11 @@ export class AudioEngine {
   constructor() {
     this.muted = false;
     this.unlocked = false;
-    this.masterVolume = 0.8;
-    this.sfxVolume = 0.85;
+    this.masterVolume = 0.9;
+    this.sfxVolume = 0.95;
     this.ctx = null;
     this.masterGain = null;
+    this.compressor = null;
     this.sfxGain = null;
     this.ambienceGain = null;
     this.ambienceFilter = null;
@@ -85,7 +86,19 @@ export class AudioEngine {
     this.ambienceGain = this.ctx.createGain();
     this.sfxGain.connect(this.masterGain);
     this.ambienceGain.connect(this.masterGain);
-    this.masterGain.connect(this.ctx.destination);
+    if (typeof this.ctx.createDynamicsCompressor === 'function') {
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.value = -10;
+      this.compressor.knee.value = 12;
+      this.compressor.ratio.value = 4;
+      this.compressor.attack.value = 0.005;
+      this.compressor.release.value = 0.16;
+      this.masterGain.connect(this.compressor);
+      this.compressor.connect(this.ctx.destination);
+    } else {
+      this.compressor = null;
+      this.masterGain.connect(this.ctx.destination);
+    }
     this._applyVolumes();
 
     const sampleCount = Math.round(this.ctx.sampleRate * 0.25);
@@ -153,13 +166,13 @@ export class AudioEngine {
     lowOsc.type = 'sine';
     highOsc.type = 'triangle';
     filter.type = 'lowpass';
-    filter.frequency.value = 360;
-    filter.Q.value = 0.35;
-    lowGain.gain.value = 0.22;
-    highGain.gain.value = 0.035;
+    filter.frequency.value = 520;
+    filter.Q.value = 0.55;
+    lowGain.gain.value = 0.42;
+    highGain.gain.value = 0.16;
     lfo.type = 'sine';
-    lfo.frequency.value = 0.075;
-    lfoDepth.gain.value = 1.4;
+    lfo.frequency.value = 0.085;
+    lfoDepth.gain.value = 2.0;
 
     lowOsc.connect(lowGain);
     highOsc.connect(highGain);
@@ -183,18 +196,18 @@ export class AudioEngine {
       return;
     }
     const gainByScene = {
-      menu: 0.16,
-      gameplay: 0.28,
-      paused: 0.1,
-      clear: 0.21,
-      fail: 0.12,
-      victory: 0.3,
+      menu: 0.42,
+      gameplay: 0.56,
+      paused: 0.24,
+      clear: 0.48,
+      fail: 0.3,
+      victory: 0.58,
     };
     const depth = this.scene === 'gameplay' ? this.sceneLevelId : 1;
-    const rootFrequency = this.scene === 'gameplay' ? 56 - (depth - 1) * 2.7 : 51;
+    const rootFrequency = this.scene === 'gameplay' ? 110 - (depth - 1) * 4.5 : 102;
     const now = this.ctx.currentTime;
     this.ambientNodes.lowOsc.frequency.setTargetAtTime(rootFrequency, now, 0.8);
-    this.ambientNodes.highOsc.frequency.setTargetAtTime(rootFrequency * 1.47, now, 0.8);
+    this.ambientNodes.highOsc.frequency.setTargetAtTime(rootFrequency * 1.5, now, 0.8);
     setTarget(this.ambienceGain.gain, gainByScene[this.scene], this.ctx, 0.35);
   }
 

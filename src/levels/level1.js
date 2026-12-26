@@ -10,7 +10,8 @@ export const level1 = {
   id: 1,
   name: 'The Fungal Entrance',
   status: 'playable',
-  introHint: 'Rotate prism stalks (Q/E) to awaken hidden hyphae bridges and unseal the Exit Portal.',
+  timeLimitSec: 180,
+  introHint: 'Rotate prism stalks (Q/E or Click) to awaken hidden hyphae bridges and unseal the Exit Portal.',
   palette: {
     floorTint: '#111924',
     wallTint: '#1c293a',

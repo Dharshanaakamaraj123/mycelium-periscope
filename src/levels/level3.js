@@ -11,6 +11,7 @@ export const level3 = {
   id: 3,
   name: 'The Spore Labyrinth',
   status: 'playable',
+  timeLimitSec: 300,
   introHint:
     'Sneak [Shift] past dormant pods, peek [Tab/C] at junctions, and route Amber light to purify the central passage.',
   palette: {

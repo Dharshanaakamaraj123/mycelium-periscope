@@ -11,6 +11,7 @@ export const level2 = {
   id: 2,
   name: 'The Hyphae Network',
   status: 'playable',
+  timeLimitSec: 240,
   introHint:
     'Split light across the indigo chasms to awaken hidden bridges, slip past sentries, and unlock the Sanctuary.',
   palette: {

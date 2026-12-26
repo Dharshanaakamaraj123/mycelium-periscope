@@ -371,10 +371,14 @@ export function renderSporeTraps(ctx, worldState, accessibility = null) {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = '#6fe8ff';
-      ctx.font = '700 9.5px "Segoe UI", system-ui, sans-serif';
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = 'transparent';
+      ctx.fillStyle = 'rgba(7, 13, 22, 0.9)';
+      ctx.fillRect(-26, -29, 52, 16);
+      ctx.fillStyle = '#8ef5ff';
+      ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`EMP ${trap.empDisableTimer.toFixed(1)}s`, 0, -16);
+      ctx.fillText(`EMP ${trap.empDisableTimer.toFixed(1)}s`, 0, -17);
     }
 
     ctx.restore();

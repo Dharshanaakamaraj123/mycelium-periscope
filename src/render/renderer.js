@@ -161,16 +161,18 @@ export class Renderer {
     ctx.lineWidth = 2;
     ctx.strokeRect(10, 10, this.width - 20, this.height - 44);
 
-    ctx.fillStyle = 'rgba(7, 13, 22, 0.78)';
-    ctx.fillRect(this.width * 0.5 - 110, 14, 220, 24);
-    ctx.strokeStyle = 'rgba(59, 232, 208, 0.55)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(this.width * 0.5 - 110, 14, 220, 24);
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = 'rgba(7, 13, 22, 0.9)';
+    ctx.fillRect(Math.round(this.width * 0.5 - 110), 62, 220, 26);
+    ctx.strokeStyle = 'rgba(59, 232, 208, 0.72)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(Math.round(this.width * 0.5 - 110), 62, 220, 26);
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#3be8d0';
-    ctx.font = '600 11.5px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText('PERISCOPE PEEK ACTIVE', this.width * 0.5, 30);
+    ctx.fillStyle = '#8efbf0';
+    ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('PERISCOPE PEEK ACTIVE', Math.round(this.width * 0.5), 79);
     ctx.restore();
   }
 }

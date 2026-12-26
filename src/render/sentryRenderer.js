@@ -201,6 +201,8 @@ export function renderSentries(ctx, sentries = [], accessibility = null) {
     }
 
     // Subtle status badge above chassis during ALERT, INVESTIGATE/SUSPICIOUS, or DISABLED (EMP vs OFF)
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
     if (isDisabled) {
       if ((sentry.empDisableTimer ?? 0) > 0) {
         const spark = 0.65 + 0.35 * Math.sin(sentry.animationTime * 16 + i);
@@ -212,32 +214,34 @@ export function renderSentries(ctx, sentries = [], accessibility = null) {
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.fillStyle = '#6fe8ff';
-        ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = 'rgba(7, 13, 22, 0.9)';
+        ctx.fillRect(-26, -29, 52, 16);
+        ctx.fillStyle = '#8ef5ff';
+        ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(`EMP ${sentry.empDisableTimer.toFixed(1)}s`, 0, -17);
       } else {
-        ctx.fillStyle = '#6c7c90';
-        ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = 'rgba(7, 13, 22, 0.88)';
+        ctx.fillRect(-15, -28, 30, 15);
+        ctx.fillStyle = '#b4c2d1';
+        ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('OFF', 0, -16);
+        ctx.fillText('OFF', 0, -17);
       }
     } else if (isAlerted) {
-      const pulse = 0.72 + 0.28 * Math.sin(sentry.animationTime * 11);
-      ctx.globalAlpha = pulse;
-      ctx.fillStyle = '#ff5a5f';
-      ctx.font = '800 14px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(26, 6, 10, 0.9)';
+      ctx.fillRect(-8, -31, 16, 17);
+      ctx.fillStyle = '#ff6b70';
+      ctx.font = '700 14px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('!', 0, -18);
-      ctx.globalAlpha = 1;
     } else if (isInvestigating || isSuspicious) {
-      const pulse = 0.7 + 0.3 * Math.sin(sentry.animationTime * 7);
-      ctx.globalAlpha = pulse;
-      ctx.fillStyle = '#f5b642';
+      ctx.fillStyle = 'rgba(24, 17, 6, 0.9)';
+      ctx.fillRect(-8, -30, 16, 16);
+      ctx.fillStyle = '#ffc95e';
       ctx.font = '700 13px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('?', 0, -18);
-      ctx.globalAlpha = 1;
     }
 
     ctx.restore();

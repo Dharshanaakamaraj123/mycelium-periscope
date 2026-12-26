@@ -10,8 +10,8 @@ const MAX_RUN_TIME_SEC = 31_536_000;
 export function createDefaultSettings() {
   return {
     muted: false,
-    masterVolume: 0.8,
-    sfxVolume: 0.85,
+    masterVolume: 0.9,
+    sfxVolume: 0.95,
     screenShake: true,
     highContrast: false,
     colorblindSymbols: true,
@@ -22,7 +22,7 @@ export function createDefaultSettings() {
 export function createDefaultSaveData() {
   return {
     version: 1,
-    highestUnlockedLevel: 1,
+    highestUnlockedLevel: LEVEL_COUNT,
     levels: {},
     resumeRun: null,
     settings: createDefaultSettings(),
@@ -118,10 +118,7 @@ export function sanitizeSaveData(raw) {
   }
 
   const levels = sanitizeLevels(raw.levels);
-  let highestUnlockedLevel = 1;
-  while (highestUnlockedLevel < LEVEL_COUNT && levels[String(highestUnlockedLevel)]?.completed) {
-    highestUnlockedLevel += 1;
-  }
+  const highestUnlockedLevel = LEVEL_COUNT;
   const resumeRun = sanitizeResumeRun(raw.resumeRun, highestUnlockedLevel);
   return {
     version: 1,

@@ -12,6 +12,7 @@ export const level5 = {
   id: 5,
   name: 'The Mycelium Depths',
   status: 'playable',
+  timeLimitSec: 420,
   introHint:
     'Illuminate the West Safe Corridor, time EMP cycles to chain Amber light 4 times across the abyss, and slip past converging Sentries.',
   palette: {

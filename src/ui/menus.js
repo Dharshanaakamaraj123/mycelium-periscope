@@ -1,10 +1,9 @@
 /**
- * 100% keyboard-navigable menu system for Mycelium Periscope.
+ * Keyboard and mouse/cursor-navigable menu system for Mycelium Periscope.
  * Screens: TITLE, LEVEL_SELECT, HOW_TO_PLAY, SETTINGS, CHAMBER_PREVIEW.
- * Tier 4 module — Phase 4 UI implementation (no gameplay simulation).
  */
 
-import { CANVAS_HEIGHT, CANVAS_WIDTH } from '../config.js';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, LEVEL_COUNT } from '../config.js';
 import { LEVELS, getLevelById } from '../levels/index.js';
 import { AccessibilityState } from '../systems/accessibility.js';
 import { createDefaultSettings, sanitizeSettings } from '../systems/saveManager.js';
@@ -41,15 +40,15 @@ const LEVEL_SUBTITLES = Object.freeze({
 });
 
 const CONTROL_ROWS = Object.freeze([
-  ['W A S D / Arrows', 'Move scout / Navigate menus'],
+  ['WASD / Arrows / Click', 'Move scout / Navigate menus'],
   ['Shift (Hold)', 'Sneak silently & avoid spore triggers'],
-  ['E / Space', 'Rotate adjacent prism CW (+45°)'],
-  ['Q / Backspace', 'Rotate adjacent prism CCW (-45°)'],
-  ['Tab / C (Hold)', 'Periscope Peek ahead behind cover'],
-  ['F', 'Toggle Biolume Lantern (Dim / Bright)'],
-  ['Enter / Space', 'Confirm menu option'],
+  ['E / Left-Click Prism', 'Rotate reachable prism CW (90°)'],
+  ['Q / Right-Click Prism', 'Rotate reachable prism CCW (90°)'],
+  ['Tab / C / Right-Hold', 'Periscope Peek ahead behind cover'],
+  ['X  |  F', 'Emit EMP pulse | Toggle Biolume Lantern'],
+  ['Enter / Space / Click', 'Confirm or select menu option'],
   ['Esc / P', 'Pause game / Return to previous menu'],
-  ['R  |  M  |  H', 'Restart | Mute audio | Toggle High-Contrast'],
+  ['R  |  M  |  H', 'Restart | Mute audio | High-Contrast'],
 ]);
 
 const SETTINGS_OPTIONS = Object.freeze([
@@ -109,7 +108,7 @@ export class MenuManager {
     this.settingsIndex = 0;
     this.previewIndex = 0;
 
-    this.unlockedLevelCap = 1;
+    this.unlockedLevelCap = LEVEL_COUNT;
     this.previewLevelId = 1;
     this.previewResumeRun = null;
     this.resumeRun = null;
@@ -169,13 +168,12 @@ export class MenuManager {
   }
 
   _refreshProgress() {
+    this.unlockedLevelCap = LEVEL_COUNT;
     if (!this.saveManager || typeof this.saveManager.load !== 'function') {
-      this.unlockedLevelCap = 1;
       this.resumeRun = null;
       return;
     }
     const data = this.saveManager.load();
-    this.unlockedLevelCap = Math.max(1, Math.min(LEVELS.length, data.highestUnlockedLevel || 1));
     this.resumeRun = data.resumeRun ?? null;
     const titleOptions = this._getTitleOptions();
     if (this.titleIndex >= titleOptions.length) {
@@ -291,8 +289,7 @@ export class MenuManager {
   }
 
   isLevelUnlocked(levelId) {
-    const level = getLevelById(levelId);
-    return Boolean(level && levelId <= this.unlockedLevelCap);
+    return Boolean(getLevelById(levelId));
   }
 
   getActiveOptionsCount() {
@@ -306,6 +303,194 @@ export class MenuManager {
       return SETTINGS_OPTIONS.length;
     }
     return 1;
+  }
+
+  handlePointer(event) {
+    if (!event || !Number.isFinite(event.x) || !Number.isFinite(event.y)) {
+      return { handled: false, cursor: 'default' };
+    }
+
+    const px = event.x;
+    const py = event.y;
+    const isClick = event.type === 'down' && event.button === 0;
+    const cx = CANVAS_WIDTH / 2;
+    const inRect = (x, y, w, h) => px >= x && px <= x + w && py >= y && py <= y + h;
+
+    if (this.currentScreen === MENU_SCREENS.TITLE) {
+      const options = this._getTitleOptions();
+      const compact = options.length > TITLE_OPTIONS.length;
+      const startY = compact ? 254 : 278;
+      const rowH = compact ? 45 : 52;
+      const boxW = 340;
+      const boxH = compact ? 38 : 42;
+      const x = cx - boxW / 2;
+
+      for (let i = 0; i < options.length; i += 1) {
+        const y = startY + i * rowH;
+        if (inRect(x, y, boxW, boxH)) {
+          if (this.titleIndex !== i) {
+            this.titleIndex = i;
+            this.selectedIndex = i;
+            this._announceCurrentFocus();
+          }
+          if (isClick) {
+            this._handleTitleInput({ isUp: false, isDown: false, isConfirm: true });
+          }
+          return { handled: true, cursor: 'pointer' };
+        }
+      }
+      return { handled: false, cursor: 'default' };
+    }
+
+    if (this.currentScreen === MENU_SCREENS.LEVEL_SELECT) {
+      const cols = 2;
+      const cardW = 396;
+      const cardH = 92;
+      const gapX = 24;
+      const gapY = 16;
+      const startX = cx - (cols * cardW + gapX) / 2;
+      const startY = 112;
+
+      for (let idx = 0; idx < LEVELS.length; idx += 1) {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const x = startX + col * (cardW + gapX);
+        const y = startY + row * (cardH + gapY);
+        if (inRect(x, y, cardW, cardH)) {
+          if (this.levelIndex !== idx) {
+            this.levelIndex = idx;
+            this.selectedIndex = idx;
+            this._announceCurrentFocus();
+          }
+          if (isClick) {
+            this._handleLevelSelectInput({
+              isUp: false,
+              isDown: false,
+              isLeft: false,
+              isRight: false,
+              isConfirm: true,
+              isBack: false,
+            });
+          }
+          return { handled: true, cursor: 'pointer' };
+        }
+      }
+
+      if (inRect(cx - 120, 442, 240, 38)) {
+        if (this.levelIndex !== LEVELS.length) {
+          this.levelIndex = LEVELS.length;
+          this.selectedIndex = LEVELS.length;
+          this._announceCurrentFocus();
+        }
+        if (isClick) {
+          this._navigateTo(MENU_SCREENS.TITLE);
+        }
+        return { handled: true, cursor: 'pointer' };
+      }
+      return { handled: false, cursor: 'default' };
+    }
+
+    if (this.currentScreen === MENU_SCREENS.HOW_TO_PLAY) {
+      if (inRect(cx - 120, 448, 240, 38)) {
+        if (isClick) {
+          this._navigateTo(MENU_SCREENS.TITLE);
+        }
+        return { handled: true, cursor: 'pointer' };
+      }
+      return { handled: false, cursor: 'default' };
+    }
+
+    if (this.currentScreen === MENU_SCREENS.SETTINGS) {
+      const boxW = 600;
+      const boxX = cx - boxW / 2;
+      const startY = 108;
+      const rowH = 44;
+      const rowHgt = 36;
+
+      for (let i = 0; i < SETTINGS_OPTIONS.length; i += 1) {
+        const y = startY + i * rowH;
+        if (inRect(boxX, y, boxW, rowHgt)) {
+          if (this.settingsIndex !== i) {
+            this.settingsIndex = i;
+            this.selectedIndex = i;
+            this._announceCurrentFocus();
+          }
+          const option = SETTINGS_OPTIONS[i];
+          if (isClick) {
+            if (option.type === 'slider') {
+              const barX = boxX + 330;
+              const barW = 172;
+              if (px >= barX - 8 && px <= barX + barW + 8) {
+                const ratio = Math.max(0, Math.min(1, (px - barX) / barW));
+                const snapped = Math.round(ratio * 20) / 20;
+                this._persistSettings({ [option.key]: snapped });
+                this._announceCurrentFocus();
+              } else {
+                const step = px >= boxX + boxW * 0.5 ? 0.1 : -0.1;
+                this._persistSettings({ [option.key]: this.settings[option.key] + step });
+                this._announceCurrentFocus();
+              }
+            } else {
+              this._handleSettingsInput({
+                isUp: false,
+                isDown: false,
+                isLeft: false,
+                isRight: false,
+                isConfirm: true,
+                isBack: false,
+              });
+            }
+          }
+          return { handled: true, cursor: 'pointer' };
+        }
+      }
+      return { handled: false, cursor: 'default' };
+    }
+
+    if (this.currentScreen === MENU_SCREENS.CHAMBER_PREVIEW) {
+      if (this.onEnterChamber) {
+        if (inRect(cx - 135 - 120, 422, 240, 40)) {
+          if (this.previewIndex !== 0) {
+            this.previewIndex = 0;
+            this.selectedIndex = 0;
+            this._announceCurrentFocus();
+          }
+          if (isClick) {
+            this.onEnterChamber(this.previewLevelId, this.previewResumeRun);
+          }
+          return { handled: true, cursor: 'pointer' };
+        }
+        if (inRect(cx + 135 - 120, 422, 240, 40)) {
+          if (this.previewIndex !== 1) {
+            this.previewIndex = 1;
+            this.selectedIndex = 1;
+            this._announceCurrentFocus();
+          }
+          if (isClick) {
+            const returnTarget =
+              this.previousScreen === MENU_SCREENS.LEVEL_SELECT
+                ? MENU_SCREENS.LEVEL_SELECT
+                : MENU_SCREENS.TITLE;
+            this.previewResumeRun = null;
+            this._navigateTo(returnTarget);
+          }
+          return { handled: true, cursor: 'pointer' };
+        }
+      } else if (inRect(cx - 125, 422, 250, 40)) {
+        if (isClick) {
+          const returnTarget =
+            this.previousScreen === MENU_SCREENS.LEVEL_SELECT
+              ? MENU_SCREENS.LEVEL_SELECT
+              : MENU_SCREENS.TITLE;
+          this.previewResumeRun = null;
+          this._navigateTo(returnTarget);
+        }
+        return { handled: true, cursor: 'pointer' };
+      }
+      return { handled: false, cursor: 'default' };
+    }
+
+    return { handled: false, cursor: 'default' };
   }
 
   /**
@@ -570,8 +755,9 @@ export class MenuManager {
     }
 
     ctx.save();
-    ctx.globalAlpha = eased;
-    ctx.translate(0, 12 * (1 - eased));
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
+    ctx.translate(0, Math.round(12 * (1 - eased)));
     this._renderScreen(ctx, this.currentScreen);
     ctx.restore();
   }
@@ -623,18 +809,18 @@ export class MenuManager {
     ctx.stroke();
     ctx.restore();
 
-    // Main title
+    // Main title (crisp vector text with no blur shadow)
     ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
     ctx.textAlign = 'center';
-    ctx.shadowColor = 'rgba(59, 232, 208, 0.35)';
-    ctx.shadowBlur = 18;
-    ctx.fillStyle = '#e6f6f3';
+    ctx.fillStyle = '#eefcf9';
     ctx.font = '700 44px "Segoe UI", system-ui, sans-serif';
     ctx.fillText('MYCELIUM PERISCOPE', cx, 202);
     ctx.restore();
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#86a4b8';
+    ctx.fillStyle = '#a8c2d4';
     ctx.font = '500 14px "Segoe UI", system-ui, sans-serif';
     ctx.fillText('SUBTERRANEAN STEALTH & OPTICAL PUZZLE ADVENTURE', cx, 230);
 
@@ -683,12 +869,12 @@ export class MenuManager {
     ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(activeOpt.hint, cx, compact ? 490 : 506);
 
-    this._renderFooterHint(ctx, '[W/S or ↑/↓] Navigate   •   [Enter / Space] Select   •   Keyboard-Only');
+    this._renderFooterHint(ctx, '[W/S or ↑/↓] Navigate   •   [Enter / Space / Click] Select   •   Keyboard & Mouse');
   }
 
   _renderLevelSelectScreen(ctx) {
     const cx = CANVAS_WIDTH / 2;
-    this._renderHeader(ctx, 'SELECT CHAMBER', 'Six Subterranean Vault Levels');
+    this._renderHeader(ctx, 'SELECT CHAMBER', 'All Six Subterranean Chambers Unlocked');
 
     const cols = 2;
     const cardW = 396;
@@ -732,24 +918,27 @@ export class MenuManager {
 
       // Theme subtitle
       ctx.font = '400 13px "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = unlocked ? '#8aa8bc' : '#5b687a';
+      ctx.fillStyle = '#b4c9d8';
       ctx.fillText(LEVEL_SUBTITLES[lvl.id] ?? '', x + 18, y + 58);
 
-      // Status badge
-      const badgeText = unlocked ? 'UNLOCKED' : 'LOCKED';
-      const badgeW = 82;
+      // Time limit + Unlocked badge
+      const timeSec = Math.max(60, Math.round(lvl.timeLimitSec ?? 180));
+      const mins = Math.floor(timeSec / 60);
+      const secs = String(timeSec % 60).padStart(2, '0');
+      const badgeText = `TIME ${mins}:${secs}`;
+      const badgeW = 90;
       const badgeX = x + cardW - badgeW - 14;
       const badgeY = y + 16;
       drawRoundedRect(ctx, badgeX, badgeY, badgeW, 22, 4);
-      ctx.fillStyle = unlocked ? 'rgba(59, 232, 208, 0.16)' : 'rgba(90, 102, 120, 0.16)';
+      ctx.fillStyle = 'rgba(59, 232, 208, 0.16)';
       ctx.fill();
-      ctx.strokeStyle = unlocked ? 'rgba(59, 232, 208, 0.55)' : 'rgba(95, 110, 132, 0.45)';
+      ctx.strokeStyle = 'rgba(59, 232, 208, 0.65)';
       ctx.lineWidth = 1;
       ctx.stroke();
 
       ctx.textAlign = 'center';
-      ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = unlocked ? '#3be8d0' : '#7b8a9f';
+      ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = '#8efbf0';
       ctx.fillText(badgeText, badgeX + badgeW / 2, badgeY + 15);
       ctx.restore();
     });
@@ -765,12 +954,12 @@ export class MenuManager {
       ctx.fillText(this.statusMessage, cx, 506);
     }
 
-    this._renderFooterHint(ctx, '[WASD / Arrows] Select Chamber   •   [Enter / Space] Confirm   •   [Esc] Back');
+    this._renderFooterHint(ctx, '[WASD / Arrows / Mouse] Select Chamber   •   [Enter / Space / Click] Confirm   •   [Esc] Back');
   }
 
   _renderHowToPlayScreen(ctx) {
     const cx = CANVAS_WIDTH / 2;
-    this._renderHeader(ctx, 'HOW TO PLAY', 'Field Manual & Keyboard Controls');
+    this._renderHeader(ctx, 'HOW TO PLAY', 'Field Manual, Keyboard & Mouse Controls');
 
     // Left panel: Objectives & Mechanics
     const leftX = 56;
@@ -792,58 +981,58 @@ export class MenuManager {
     ctx.fillText('CORE MISSION & HAZARDS', leftX + 20, panelY + 32);
 
     const bullets = [
-      ['1. Scout Ahead', 'Hold Tab/C + move to peek down dark halls safely.'],
-      ['2. Manage Light', 'Toggle F (Biolume Lantern): Dim hides, Bright reveals.'],
-      ['3. Align Prisms', 'Rotate Prism Stalks (Q/E) to bend light to Receptors.'],
+      ['1. Scout Ahead', 'Hold Tab/C or Right-Click to peek ahead cleanly.'],
+      ['2. Manage Light', 'Toggle F or HUD Lantern pill: Dim hides, Bright reveals.'],
+      ['3. Align Prisms', 'Press Q/E or Left/Right-Click reachable prisms (90°).'],
       ['4. Awaken Bridges', 'Energized Receptors grow Hidden Hyphae Bridges.'],
       ['5. Evade Sentries', 'Stay out of vision cones; pillars block line of sight.'],
-      ['6. Survive Hazards', 'Time around EMP prism locks & sneak past Spore Pods.'],
+      ['6. Survive & Beat Timer', 'Time EMP locks, sneak past spores, beat the chamber clock.'],
     ];
 
     let by = panelY + 64;
     for (const [head, body] of bullets) {
-      ctx.fillStyle = '#e2f4f0';
+      ctx.fillStyle = '#eafaf7';
       ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
       ctx.fillText(head, leftX + 20, by);
-      ctx.fillStyle = '#8ea6b9';
-      ctx.font = '400 12.5px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = '#b4c9d8';
+      ctx.font = '400 12px "Segoe UI", system-ui, sans-serif';
       ctx.fillText(body, leftX + 20, by + 17);
       by += 42;
     }
     ctx.restore();
 
-    // Right panel: Keyboard Controls
+    // Right panel: Controls
     const rightX = 468;
     const rightW = 436;
 
     ctx.save();
     drawRoundedRect(ctx, rightX, panelY, rightW, panelH, 8);
-    ctx.fillStyle = 'rgba(10, 17, 27, 0.85)';
+    ctx.fillStyle = 'rgba(10, 17, 27, 0.88)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(59, 232, 208, 0.35)';
+    ctx.strokeStyle = 'rgba(59, 232, 208, 0.45)';
     ctx.lineWidth = 1;
     ctx.stroke();
 
     ctx.textAlign = 'left';
     ctx.fillStyle = '#3be8d0';
     ctx.font = '600 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText('KEYBOARD-ONLY CONTROLS', rightX + 20, panelY + 32);
+    ctx.fillText('KEYBOARD & MOUSE CONTROLS', rightX + 20, panelY + 32);
 
     let ry = panelY + 62;
     for (const [keys, desc] of CONTROL_ROWS) {
-      ctx.fillStyle = '#f5b642';
-      ctx.font = '600 12.5px "Consolas", "Courier New", monospace';
+      ctx.fillStyle = '#ffc759';
+      ctx.font = '600 12px "Consolas", "Courier New", monospace';
       ctx.fillText(keys, rightX + 20, ry);
 
-      ctx.fillStyle = '#c8dae8';
-      ctx.font = '400 12.5px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText(desc, rightX + 168, ry);
+      ctx.fillStyle = '#dbe8f2';
+      ctx.font = '400 12px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(desc, rightX + 188, ry);
       ry += 28;
     }
     ctx.restore();
 
     this._renderButton(ctx, cx, 448, 240, 38, 'Back to Title', true);
-    this._renderFooterHint(ctx, '[Enter / Space / Esc / Backspace] Return to Title');
+    this._renderFooterHint(ctx, '[Enter / Space / Esc / Click Back] Return to Title');
   }
 
   _renderSettingsScreen(ctx) {
@@ -925,13 +1114,13 @@ export class MenuManager {
         ? 'Preferences saved automatically to local browser storage.'
         : 'Storage restricted — preferences active for this session.';
     ctx.textAlign = 'center';
-    ctx.fillStyle = this.statusMessage ? '#7fffee' : '#a8bdcd';
-    ctx.font = '400 12.5px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = this.statusMessage ? '#8efbf0' : '#b8cedd';
+    ctx.font = '400 13px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(storageNote, cx, 480, 900);
 
     this._renderFooterHint(
       ctx,
-      '[↑/↓ or W/S] Select   •   [←/→ or A/D] Adjust   •   [Enter / Space] Toggle   •   [Esc] Back'
+      '[↑/↓ or Hover] Select   •   [←/→ or Click Bar] Adjust   •   [Enter / Click] Toggle   •   [Esc] Back'
     );
   }
 
@@ -976,9 +1165,16 @@ export class MenuManager {
       y + 134
     );
 
-    ctx.fillStyle = '#7e96aa';
-    ctx.font = '400 13px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText('Move with WASD/Arrows, rotate prisms with Q/E, hold Shift to Sneak, Tab/C to Peek.', cx, y + 164);
+    ctx.fillStyle = '#b9cfe0';
+    ctx.font = '500 14px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('Move with WASD/Arrows or Click Ground · Rotate prisms (Q/E or Click) · Beat timer.', cx, y + 164);
+
+    const timeSec = Math.max(60, Math.round(lvl.timeLimitSec ?? 180));
+    const mins = Math.floor(timeSec / 60);
+    const secs = String(timeSec % 60).padStart(2, '0');
+    ctx.fillStyle = '#ffd178';
+    ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(`Chamber Time Limit: ${mins}:${secs}`, cx, y + 194);
     ctx.restore();
 
     if (this.onEnterChamber) {
@@ -992,7 +1188,7 @@ export class MenuManager {
         this.previewIndex === 0
       );
       this._renderButton(ctx, cx + 135, 422, 240, 40, 'Return to Menu', this.previewIndex === 1);
-      this._renderFooterHint(ctx, '[←/→ or ↑/↓] Choose   •   [Enter / Space] Confirm   •   [Esc] Back');
+      this._renderFooterHint(ctx, '[←/→ or Hover] Choose   •   [Enter / Space / Click] Confirm   •   [Esc] Back');
     } else {
       this._renderButton(ctx, cx, 422, 250, 40, 'Return to Menu', true);
       this._renderFooterHint(ctx, '[Enter / Space / Esc] Return');
@@ -1002,16 +1198,18 @@ export class MenuManager {
   _renderHeader(ctx, title, subtitle) {
     const cx = CANVAS_WIDTH / 2;
     ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#e6f6f3';
+    ctx.fillStyle = '#eefcf9';
     ctx.font = '700 28px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(title, cx, 58);
 
-    ctx.fillStyle = '#a8bdcd';
+    ctx.fillStyle = '#b9cfe0';
     ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(subtitle, cx, 82);
 
-    ctx.strokeStyle = 'rgba(59, 232, 208, 0.25)';
+    ctx.strokeStyle = 'rgba(59, 232, 208, 0.35)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(cx - 210, 94);
@@ -1022,25 +1220,29 @@ export class MenuManager {
 
   _renderButton(ctx, cx, y, w, h, label, isSelected) {
     ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
     drawRoundedRect(ctx, cx - w / 2, y, w, h, 7);
-    ctx.fillStyle = isSelected ? 'rgba(20, 48, 58, 0.9)' : 'rgba(11, 18, 28, 0.78)';
+    ctx.fillStyle = isSelected ? 'rgba(20, 48, 58, 0.94)' : 'rgba(11, 18, 28, 0.84)';
     ctx.fill();
-    ctx.strokeStyle = isSelected ? '#3be8d0' : 'rgba(46, 72, 92, 0.7)';
+    ctx.strokeStyle = isSelected ? '#3be8d0' : 'rgba(62, 92, 114, 0.8)';
     ctx.lineWidth = isSelected ? 1.8 : 1;
     ctx.stroke();
 
     ctx.textAlign = 'center';
     ctx.font = '600 15px "Segoe UI", system-ui, sans-serif';
-    ctx.fillStyle = isSelected ? '#eafffb' : '#9ab2c6';
-    ctx.fillText(isSelected ? `›  ${label}  ‹` : label, cx, y + h / 2 + 5);
+    ctx.fillStyle = isSelected ? '#eefcf9' : '#c2d5e4';
+    ctx.fillText(isSelected ? `›  ${label}  ‹` : label, cx, Math.round(y + h / 2 + 5));
     ctx.restore();
   }
 
   _renderFooterHint(ctx, text) {
     ctx.save();
-    ctx.fillStyle = 'rgba(7, 11, 18, 0.8)';
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = 'rgba(7, 11, 18, 0.92)';
     ctx.fillRect(0, CANVAS_HEIGHT - 34, CANVAS_WIDTH, 34);
-    ctx.strokeStyle = 'rgba(40, 68, 86, 0.55)';
+    ctx.strokeStyle = 'rgba(52, 86, 108, 0.65)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, CANVAS_HEIGHT - 34);
@@ -1048,7 +1250,7 @@ export class MenuManager {
     ctx.stroke();
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = this.settings.highContrast ? '#ffffff' : '#c1d0dd';
+    ctx.fillStyle = this.settings.highContrast ? '#ffffff' : '#d2e2ee';
     ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(text, CANVAS_WIDTH / 2, CANVAS_HEIGHT - 12);
     ctx.restore();

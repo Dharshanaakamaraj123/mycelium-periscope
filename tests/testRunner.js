@@ -184,24 +184,32 @@ async function runSuite() {
       'Level 6 should retain the multi-wavelength core puzzle.');
   });
 
-  test('Sequential completion unlocks only the next level and tracks best times', () => {
+  test('All 6 levels are unlocked by default and track completion best times', () => {
     const { SaveManager } = get('../src/systems/saveManager.js');
     const { recordLevelCompletion } = get('../src/systems/progression.js');
     const saveManager = new SaveManager('test-save', memoryStorage());
-    let data = recordLevelCompletion(saveManager, 1, 120);
-    equal(data.highestUnlockedLevel, 2);
+    let data = saveManager.load();
+    equal(data.highestUnlockedLevel, 6);
+    data = recordLevelCompletion(saveManager, 4, 150);
+    equal(data.highestUnlockedLevel, 6);
+    equal(data.levels['4'].bestTimeSec, 150);
+    data = recordLevelCompletion(saveManager, 1, 120);
+    equal(data.levels['1'].bestTimeSec, 120);
+    data = recordLevelCompletion(saveManager, 1, 140);
     equal(data.levels['1'].bestTimeSec, 120);
     let rejected = false;
     try {
-      recordLevelCompletion(saveManager, 3, 80);
+      recordLevelCompletion(saveManager, 99, 80);
     } catch {
       rejected = true;
     }
-    assert(rejected, 'An unopened level must not be completable.');
-    data = recordLevelCompletion(saveManager, 2, 95);
-    equal(data.highestUnlockedLevel, 3);
-    data = recordLevelCompletion(saveManager, 1, 140);
-    equal(data.levels['1'].bestTimeSec, 120);
+    assert(rejected, 'An unknown level ID must be rejected.');
+  });
+
+  test('All 6 levels configure suitable chamber time limits', () => {
+    const { LEVELS } = get('../src/levels/index.js');
+    const expectedLimits = [180, 240, 300, 360, 420, 480];
+    equal(JSON.stringify(LEVELS.map((lvl) => lvl.timeLimitSec)), JSON.stringify(expectedLimits));
   });
 
   test('Checkpoint resumes preserve only known latched receptors', () => {
@@ -223,7 +231,7 @@ async function runSuite() {
     const { SaveManager } = get('../src/systems/saveManager.js');
     const storage = memoryStorage('{broken json');
     const saveManager = new SaveManager('test-save', storage);
-    equal(saveManager.load().highestUnlockedLevel, 1);
+    equal(saveManager.load().highestUnlockedLevel, 6);
     const result = saveManager.saveSettings({ reducedMotion: true });
     assert(result.persisted);
     equal(saveManager.load().settings.reducedMotion, true);
@@ -240,7 +248,7 @@ async function runSuite() {
       },
     };
     const saveManager = new SaveManager('blocked-save', blockedStorage);
-    equal(saveManager.load().highestUnlockedLevel, 1);
+    equal(saveManager.load().highestUnlockedLevel, 6);
     const result = saveManager.saveSettings({ highContrast: true, reducedMotion: true });
     equal(result.persisted, false);
     equal(saveManager.load().settings.highContrast, true);
@@ -248,20 +256,20 @@ async function runSuite() {
     equal(saveManager.storageAvailable, false);
   });
 
-  test('Save data sanitation clamps values and derives sequential unlocks', () => {
+  test('Save data sanitation clamps values and keeps all six levels unlocked', () => {
     const { sanitizeSaveData } = get('../src/systems/saveManager.js');
     const data = sanitizeSaveData({
       version: 1,
-      highestUnlockedLevel: 6,
+      highestUnlockedLevel: 1,
       levels: {
         '1': { completed: true },
         '3': { completed: true, bestTimeSec: -10 },
         '8': { completed: true },
       },
-      resumeRun: { levelId: 3, checkpointId: 'bad' },
+      resumeRun: { levelId: 9, checkpointId: 'bad' },
       settings: { masterVolume: 4, highContrast: true, reducedMotion: true },
     });
-    equal(data.highestUnlockedLevel, 2);
+    equal(data.highestUnlockedLevel, 6);
     equal(data.resumeRun, null);
     equal(data.levels['3'].bestTimeSec, undefined);
     equal(data.settings.masterVolume, 1);
@@ -669,6 +677,52 @@ async function runSuite() {
       },
     }), false);
     equal(prevented, true);
+  });
+
+  test('Mouse pointer controls support direct level selection and prism rotation', () => {
+    const { MenuManager, MENU_SCREENS } = get('../src/ui/menus.js');
+    const { createPrism, handlePrismInteraction, updatePrisms } = get('../src/entities/prism.js');
+    const menu = new MenuManager();
+    for (let id = 1; id <= 6; id += 1) {
+      equal(menu.isLevelUnlocked(id), true, `Level ${id} must be unlocked.`);
+    }
+    menu.syncScreen(MENU_SCREENS.LEVEL_SELECT);
+    // Click Level 6 card (column 1, row 2 -> x~600, y~350)
+    const hit = menu.handlePointer({ type: 'down', button: 0, x: 600, y: 350 });
+    equal(hit.handled, true);
+    equal(menu.currentScreen, MENU_SCREENS.CHAMBER_PREVIEW);
+    equal(menu.previewLevelId, 6);
+
+    const prism = createPrism({ col: 2, row: 2, dir: 0 });
+    const player = { x: prism.x - 24, y: prism.y };
+    const mouseInput = {
+      wasPressed: () => false,
+      wasLeftClicked: () => true,
+      wasRightClicked: () => false,
+    };
+    const res = handlePrismInteraction(player, [prism], mouseInput, null, { x: prism.x, y: prism.y });
+    equal(res.rotated, true);
+    equal(prism.dir, 2);
+    updatePrisms([prism], 1);
+    const rightClickInput = {
+      wasPressed: () => false,
+      wasLeftClicked: () => false,
+      wasRightClicked: () => true,
+    };
+    const ccw = handlePrismInteraction(player, [prism], rightClickInput, null, { x: prism.x, y: prism.y });
+    equal(ccw.rotated, true);
+    equal(prism.dir, 0);
+  });
+
+  test('Default audio volume settings are elevated for clear audibility', () => {
+    const { createDefaultSettings } = get('../src/systems/saveManager.js');
+    const { AudioEngine } = get('../src/audio/audioEngine.js');
+    const defaults = createDefaultSettings();
+    const audio = new AudioEngine();
+    assert(defaults.masterVolume >= 0.9, 'Default masterVolume should be >= 0.9.');
+    assert(defaults.sfxVolume >= 0.95, 'Default sfxVolume should be >= 0.95.');
+    equal(audio.masterVolume, defaults.masterVolume);
+    equal(audio.sfxVolume, defaults.sfxVolume);
   });
 
   test('Audio remains silent before unlock and degrades when Web Audio is unavailable', () => {

@@ -123,6 +123,14 @@ export class StateMachine {
     return false;
   }
 
+  handlePointer(event) {
+    const handler = this.states.get(this.currentState);
+    if (handler && typeof handler.handlePointer === 'function') {
+      return handler.handlePointer(event);
+    }
+    return false;
+  }
+
   update(dt) {
     const handler = this.states.get(this.currentState);
     if (handler && typeof handler.update === 'function') {

@@ -1,11 +1,31 @@
 /**
  * In-game screen-space HUD overlay: chamber intro banner, stealth detection gauge,
- * stance indicators, receptor progress, portal status, and keyboard prompts.
- * Tier 4 module — Phase 14 stealth HUD integration (expanded in Phase 25).
+ * chamber countdown timer, clickable quick controls, stance indicators, and footer status.
  */
 
 import { CANVAS_HEIGHT, CANVAS_WIDTH, STEALTH_CONFIG } from '../config.js';
 import { clamp } from '../core/math.js';
+
+export function formatTimerSeconds(totalSec) {
+  const safe = Math.max(0, Math.ceil(typeof totalSec === 'number' && Number.isFinite(totalSec) ? totalSec : 0));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function getHudButtons(worldState) {
+  const emp = worldState?.emp;
+  const empVisible = Boolean(emp && emp.enabled !== false);
+  const buttons = [
+    { id: 'lantern', x: 580, y: 12, w: 88, h: 26 },
+    { id: 'mute', x: 674, y: 12, w: 46, h: 26 },
+    { id: 'pause', x: 726, y: 12, w: 50, h: 26 },
+  ];
+  if (empVisible) {
+    buttons.push({ id: 'emp', x: CANVAS_WIDTH - 178, y: 12, w: 164, h: 44 });
+  }
+  return buttons;
+}
 
 function getStealthVisuals(stealth) {
   const detection = clamp(stealth?.detection ?? 0, 0, 1);
@@ -15,32 +35,28 @@ function getStealthVisuals(stealth) {
   if (detection >= alertAt) {
     return {
       label: 'ALERT!',
-      color: '#ff5a5f',
-      border: 'rgba(255, 90, 95, 0.78)',
-      glow: 'rgba(255, 90, 95, 0.24)',
+      color: '#ff6368',
+      border: 'rgba(255, 99, 104, 0.85)',
     };
   }
   if (detection >= suspicionAt || (stealth?.activeSightings ?? 0) > 0) {
     return {
       label: 'SUSPICIOUS',
-      color: '#f5b642',
-      border: 'rgba(245, 182, 66, 0.7)',
-      glow: 'rgba(245, 182, 66, 0.18)',
+      color: '#ffc14d',
+      border: 'rgba(255, 193, 77, 0.78)',
     };
   }
   if (detection > 0.02) {
     return {
       label: 'CAUTIOUS',
-      color: '#e6c86e',
-      border: 'rgba(230, 200, 110, 0.55)',
-      glow: 'rgba(230, 200, 110, 0.12)',
+      color: '#edd277',
+      border: 'rgba(237, 210, 119, 0.62)',
     };
   }
   return {
     label: 'HIDDEN',
-    color: '#3be8d0',
-    border: 'rgba(59, 232, 208, 0.42)',
-    glow: 'rgba(59, 232, 208, 0.08)',
+    color: '#4ef0d9',
+    border: 'rgba(78, 240, 217, 0.48)',
   };
 }
 
@@ -60,24 +76,24 @@ function renderStealthMeter(ctx, worldState, accessibility = null) {
   const boxH = 44;
 
   ctx.save();
-  ctx.fillStyle = 'rgba(6, 10, 17, 0.86)';
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = 'rgba(6, 10, 17, 0.92)';
   ctx.fillRect(boxX, boxY, boxW, boxH);
   ctx.strokeStyle = highContrast ? visuals.color : visuals.border;
   ctx.lineWidth = highContrast ? 1.8 : 1.1;
   ctx.strokeRect(boxX, boxY, boxW, boxH);
 
-  // Header status + percentage
   ctx.textAlign = 'left';
   ctx.fillStyle = visuals.color;
-  ctx.font = '700 11.5px "Segoe UI", system-ui, sans-serif';
+  ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(`STEALTH · ${visuals.label}`, boxX + 10, boxY + 17);
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = detection > 0.01 ? visuals.color : '#8aa3b8';
-  ctx.font = '700 11.5px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = detection > 0.01 ? visuals.color : '#c4d8e6';
+  ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(`${pct}%`, boxX + boxW - 10, boxY + 17);
 
-  // Bar track
   const barX = boxX + 10;
   const barY = boxY + 25;
   const barW = boxW - 20;
@@ -88,76 +104,165 @@ function renderStealthMeter(ctx, worldState, accessibility = null) {
 
   if (detection > 0.005) {
     ctx.fillStyle = visuals.color;
-    ctx.fillRect(barX, barY, Math.max(2, barW * detection), barH);
+    ctx.fillRect(barX, barY, Math.max(2, Math.round(barW * detection)), barH);
   }
 
-  // Suspicion & alert threshold ticks
-  ctx.fillStyle = 'rgba(220, 232, 245, 0.55)';
-  ctx.fillRect(barX + barW * suspicionAt - 0.5, barY - 1, 1, barH + 2);
-  ctx.fillRect(barX + barW * alertAt - 0.5, barY - 1, 1, barH + 2);
+  ctx.fillStyle = 'rgba(220, 232, 245, 0.65)';
+  ctx.fillRect(Math.round(barX + barW * suspicionAt), barY - 1, 1, barH + 2);
+  ctx.fillRect(Math.round(barX + barW * alertAt), barY - 1, 1, barH + 2);
 
-  // Stance badges alongside gauge
+  // Stance badges right of Stealth card (cols ~236..384)
   let badgeX = boxX + boxW + 8;
   if (player?.isSneaking) {
-    ctx.fillStyle = 'rgba(6, 14, 20, 0.85)';
-    ctx.fillRect(badgeX, boxY, 64, 20);
-    ctx.strokeStyle = 'rgba(59, 232, 208, 0.55)';
+    ctx.fillStyle = 'rgba(6, 14, 20, 0.92)';
+    ctx.fillRect(badgeX, boxY, 64, 22);
+    ctx.strokeStyle = 'rgba(59, 232, 208, 0.68)';
     ctx.lineWidth = 1;
-    ctx.strokeRect(badgeX, boxY, 64, 20);
+    ctx.strokeRect(badgeX, boxY, 64, 22);
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#3be8d0';
-    ctx.font = '600 10.5px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText('SNEAK', badgeX + 32, boxY + 14);
+    ctx.fillStyle = '#5cf5df';
+    ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('SNEAK', badgeX + 32, boxY + 15);
     badgeX += 70;
-  }
-
-  if (player?.lanternBright) {
-    ctx.fillStyle = 'rgba(20, 14, 8, 0.85)';
-    ctx.fillRect(badgeX, boxY, 94, 20);
-    ctx.strokeStyle = 'rgba(245, 182, 66, 0.65)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(badgeX, boxY, 94, 20);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#f5b642';
-    ctx.font = '600 10.5px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText('LANTERN HIGH', badgeX + 47, boxY + 14);
-    badgeX += 100;
   }
 
   const sporeExposure = clamp(player?.sporeExposure ?? 0, 0, 1);
   if ((player?.sporeEffectTimer ?? 0) > 0 || sporeExposure > 0.03) {
-    ctx.fillStyle = 'rgba(22, 26, 10, 0.88)';
-    ctx.fillRect(badgeX, boxY, 104, 20);
-    ctx.strokeStyle = 'rgba(182, 214, 72, 0.72)';
+    ctx.fillStyle = 'rgba(22, 26, 10, 0.92)';
+    ctx.fillRect(badgeX, boxY, 92, 22);
+    ctx.strokeStyle = 'rgba(182, 214, 72, 0.78)';
     ctx.lineWidth = 1;
-    ctx.strokeRect(badgeX, boxY, 104, 20);
+    ctx.strokeRect(badgeX, boxY, 92, 22);
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#c8e65c';
-    ctx.font = '600 10.5px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = '#d3ef6b';
+    ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(
-      (player?.sporeEffectTimer ?? 0) > 0 ? 'SPORES · SLOW' : `HAZE ${Math.round(sporeExposure * 100)}%`,
-      badgeX + 52,
-      boxY + 14
+      (player?.sporeEffectTimer ?? 0) > 0 ? 'SPORES' : `HAZE ${Math.round(sporeExposure * 100)}%`,
+      badgeX + 46,
+      boxY + 15
     );
   }
 
-  // Subtle top warning banner when spotted
   if ((stealth?.activeSightings ?? 0) > 0) {
     const pulse = accessibility?.reducedMotion
       ? 1
-      : 0.72 + 0.28 * Math.sin(stealth?.pulseTimer ?? 0);
+      : 0.78 + 0.22 * Math.sin(stealth?.pulseTimer ?? 0);
     ctx.globalAlpha = pulse;
+    ctx.fillStyle = 'rgba(18, 8, 12, 0.9)';
+    ctx.fillRect(CANVAS_WIDTH * 0.5 - 170, 62, 340, 24);
     ctx.textAlign = 'center';
-    ctx.fillStyle = detection >= alertAt ? '#ff5a5f' : '#f5b642';
+    ctx.fillStyle = detection >= alertAt ? '#ff686d' : '#ffc554';
     ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
     const warnText =
       detection >= alertAt
-        ? '! SENTRY ALERTED — BREAK LINE OF SIGHT !'
-        : '• IN SENTRY VISION — MOVE BEHIND COVER •';
-    ctx.fillText(warnText, CANVAS_WIDTH * 0.5, 28);
+        ? 'SENTRY ALERTED — BREAK LINE OF SIGHT'
+        : 'IN SENTRY VISION — MOVE BEHIND COVER';
+    ctx.fillText(warnText, CANVAS_WIDTH * 0.5, 78);
     ctx.globalAlpha = 1;
   }
 
+  ctx.restore();
+}
+
+function renderTimerHud(ctx, worldState, accessibility = null) {
+  if (typeof worldState?.timeRemainingSec !== 'number') {
+    return;
+  }
+  const remaining = Math.max(0, worldState.timeRemainingSec);
+  const low = remaining <= 30;
+  const critical = remaining <= 10;
+  const highContrast = Boolean(accessibility?.highContrast);
+
+  const boxW = 160;
+  const boxH = 44;
+  const boxX = Math.round(CANVAS_WIDTH * 0.5 - boxW * 0.5);
+  const boxY = 12;
+
+  const accent = critical ? '#ff6368' : low ? '#ffc14d' : '#eefcf9';
+  const border = highContrast
+    ? '#ffffff'
+    : critical
+      ? 'rgba(255, 99, 104, 0.85)'
+      : low
+        ? 'rgba(255, 193, 77, 0.75)'
+        : 'rgba(59, 232, 208, 0.48)';
+
+  ctx.save();
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = 'rgba(6, 10, 17, 0.92)';
+  ctx.fillRect(boxX, boxY, boxW, boxH);
+  ctx.strokeStyle = border;
+  ctx.lineWidth = highContrast ? 1.8 : 1.1;
+  ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = critical ? '#ff9ca0' : '#a8c2d4';
+  ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText('CHAMBER TIMER', boxX + boxW * 0.5, boxY + 15);
+
+  ctx.fillStyle = accent;
+  ctx.font = '700 18px "Consolas", "Courier New", monospace';
+  ctx.fillText(formatTimerSeconds(remaining), boxX + boxW * 0.5, boxY + 37);
+  ctx.restore();
+}
+
+function renderQuickButtons(ctx, worldState, accessibility = null) {
+  const player = worldState?.player;
+  const muted = Boolean(accessibility?.muted);
+  const highContrast = Boolean(accessibility?.highContrast);
+  const hoveredId = worldState?.hoveredHudId ?? null;
+
+  const buttons = [
+    {
+      id: 'lantern',
+      x: 580,
+      y: 12,
+      w: 88,
+      h: 26,
+      label: player?.lanternBright ? 'LIGHT [F]' : 'DIM [F]',
+      color: player?.lanternBright ? '#ffc759' : '#65f0db',
+      border: player?.lanternBright ? 'rgba(255, 199, 89, 0.75)' : 'rgba(59, 232, 208, 0.55)',
+    },
+    {
+      id: 'mute',
+      x: 674,
+      y: 12,
+      w: 46,
+      h: 26,
+      label: muted ? 'OFF' : 'SFX',
+      color: muted ? '#ffb45c' : '#cde4f2',
+      border: muted ? 'rgba(255, 180, 92, 0.7)' : 'rgba(110, 150, 176, 0.55)',
+    },
+    {
+      id: 'pause',
+      x: 726,
+      y: 12,
+      w: 50,
+      h: 26,
+      label: 'PAUSE',
+      color: '#dcebf5',
+      border: 'rgba(110, 150, 176, 0.55)',
+    },
+  ];
+
+  ctx.save();
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = 'transparent';
+  for (let i = 0; i < buttons.length; i += 1) {
+    const b = buttons[i];
+    const hovered = hoveredId === b.id;
+    ctx.fillStyle = hovered ? 'rgba(20, 44, 58, 0.96)' : 'rgba(6, 10, 17, 0.92)';
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.strokeStyle = hovered || highContrast ? '#65f0db' : b.border;
+    ctx.lineWidth = hovered ? 1.5 : 1;
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = b.color;
+    ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(b.label, Math.round(b.x + b.w * 0.5), b.y + 17);
+  }
   ctx.restore();
 }
 
@@ -168,35 +273,38 @@ function renderEmpHud(ctx, worldState, accessibility = null) {
   }
 
   const highContrast = Boolean(accessibility?.highContrast);
+  const hovered = worldState?.hoveredHudId === 'emp';
   const remaining = Math.max(0, emp.cooldownRemaining ?? 0);
   const duration = Math.max(0.1, emp.cooldownDuration ?? 8);
   const ready = remaining <= 0.01;
   const chargeRatio = ready ? 1 : clamp(1 - remaining / duration, 0, 1);
 
-  const boxW = 176;
+  const boxW = 164;
   const boxH = 44;
   const boxX = CANVAS_WIDTH - boxW - 14;
   const boxY = 12;
 
   ctx.save();
-  ctx.fillStyle = 'rgba(6, 10, 17, 0.86)';
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = hovered && ready ? 'rgba(14, 34, 48, 0.96)' : 'rgba(6, 10, 17, 0.92)';
   ctx.fillRect(boxX, boxY, boxW, boxH);
   ctx.strokeStyle = highContrast
     ? '#8ef3ff'
     : ready
-      ? 'rgba(82, 220, 255, 0.62)'
-      : 'rgba(82, 152, 210, 0.36)';
-  ctx.lineWidth = highContrast ? 1.8 : 1.1;
+      ? 'rgba(82, 220, 255, 0.72)'
+      : 'rgba(82, 152, 210, 0.48)';
+  ctx.lineWidth = highContrast || hovered ? 1.8 : 1.1;
   ctx.strokeRect(boxX, boxY, boxW, boxH);
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = ready ? '#63e8ff' : '#7ba6c7';
-  ctx.font = '700 11.5px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = ready ? '#75ebff' : '#9cc2de';
+  ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
   ctx.fillText('EMP [X]', boxX + 10, boxY + 17);
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = ready ? '#8ef5ff' : '#a9c0d4';
-  ctx.font = '700 11.5px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = ready ? '#a3f8ff' : '#cfe2ef';
+  ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(ready ? 'READY' : `${remaining.toFixed(1)}s`, boxX + boxW - 10, boxY + 17);
 
   const barX = boxX + 10;
@@ -207,8 +315,8 @@ function renderEmpHud(ctx, worldState, accessibility = null) {
   ctx.fillStyle = 'rgba(18, 27, 40, 0.95)';
   ctx.fillRect(barX, barY, barW, barH);
 
-  ctx.fillStyle = ready ? '#5ce1ff' : '#3a84b8';
-  ctx.fillRect(barX, barY, Math.max(2, barW * chargeRatio), barH);
+  ctx.fillStyle = ready ? '#5ce1ff' : '#4396cc';
+  ctx.fillRect(barX, barY, Math.max(2, Math.round(barW * chargeRatio)), barH);
   ctx.restore();
 }
 
@@ -231,46 +339,52 @@ export function renderHud(ctx, worldState, accessibility = null) {
   const portalStatus = exitPortal?.open ? 'PORTAL OPEN' : 'PORTAL SEALED';
 
   renderStealthMeter(ctx, worldState, accessibility);
+  renderTimerHud(ctx, worldState, accessibility);
+  renderQuickButtons(ctx, worldState, accessibility);
   renderEmpHud(ctx, worldState, accessibility);
 
   ctx.save();
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = 'transparent';
 
-  // Level introduction banner (shifted slightly below top gauge area if active)
+  // Level introduction banner (placed cleanly below top HUD bar)
   if (introTimer > 0 && (worldState.stealth?.activeSightings ?? 0) === 0) {
     const fade = accessibility?.reducedMotion ? 1 : Math.min(1, introTimer / 0.8);
     ctx.globalAlpha = fade;
-    ctx.fillStyle = 'rgba(6, 11, 18, 0.88)';
-    ctx.fillRect(CANVAS_WIDTH * 0.5 - 290, 64, 580, 50);
-    ctx.strokeStyle = 'rgba(59, 232, 208, 0.55)';
+    const bannerX = Math.round(CANVAS_WIDTH * 0.5 - 300);
+    ctx.fillStyle = 'rgba(6, 11, 18, 0.94)';
+    ctx.fillRect(bannerX, 66, 600, 52);
+    ctx.strokeStyle = 'rgba(59, 232, 208, 0.65)';
     ctx.lineWidth = 1.2;
-    ctx.strokeRect(CANVAS_WIDTH * 0.5 - 290, 64, 580, 50);
+    ctx.strokeRect(bannerX, 66, 600, 52);
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#3be8d0';
+    ctx.fillStyle = '#5cf5df';
     ctx.font = '700 14px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(
       `CHAMBER 0${level?.id ?? 1} · ${(level?.name ?? 'The Fungal Entrance').toUpperCase()}`,
-      CANVAS_WIDTH * 0.5,
-      83
+      Math.round(CANVAS_WIDTH * 0.5),
+      86
     );
 
-    ctx.fillStyle = '#b9d0e0';
+    ctx.fillStyle = '#d4e4f0';
     ctx.font = '400 12px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(
-      level?.introHint ?? 'Rotate prism stalks (Q/E) to bridge chasms and open the Exit Portal.',
-      CANVAS_WIDTH * 0.5,
-      103
+      level?.introHint ?? 'Rotate prism stalks (Q/E or Click) to bridge chasms and open the Exit Portal.',
+      Math.round(CANVAS_WIDTH * 0.5),
+      106,
+      580
     );
     ctx.globalAlpha = 1;
   }
 
   // Two-row status and controls footer
   const footerY = CANVAS_HEIGHT - 38;
-  ctx.fillStyle = 'rgba(5, 8, 14, 0.88)';
+  ctx.fillStyle = 'rgba(5, 8, 14, 0.94)';
   ctx.fillRect(0, footerY, CANVAS_WIDTH, CANVAS_HEIGHT - footerY);
   ctx.strokeStyle = accessibility?.highContrast
-    ? 'rgba(220, 250, 255, 0.72)'
-    : 'rgba(59, 232, 208, 0.4)';
+    ? 'rgba(220, 250, 255, 0.82)'
+    : 'rgba(59, 232, 208, 0.45)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(0, footerY);
@@ -286,13 +400,13 @@ export function renderHud(ctx, worldState, accessibility = null) {
     `CHECKPOINT ${checkpointStatus} · TILE ${tilePos.col},${tilePos.row}`;
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = accessibility?.highContrast ? '#ffffff' : '#72f1df';
-  ctx.font = '600 11.5px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = accessibility?.highContrast ? '#ffffff' : '#7bf5e4';
+  ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(chamberStatus, 16, footerY + 16, 460);
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = accessibility?.highContrast ? '#ffffff' : '#d0e0e9';
-  ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = accessibility?.highContrast ? '#ffffff' : '#e2edf5';
+  ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(
     progressStatus,
     CANVAS_WIDTH - 16,
@@ -301,12 +415,12 @@ export function renderHud(ctx, worldState, accessibility = null) {
   );
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = accessibility?.highContrast ? '#eaf6ff' : '#a9bdcc';
-  ctx.font = '500 10.5px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = accessibility?.highContrast ? '#ffffff' : '#bfd1df';
+  ctx.font = '500 11px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(
-    'MOVE WASD/ARROWS  ·  SNEAK SHIFT  ·  ROTATE Q/E  ·  PEEK TAB/C  ·  EMP X  ·  LANTERN F  ·  M MUTE  ·  R RESTART  ·  ESC PAUSE',
-    CANVAS_WIDTH * 0.5,
-    CANVAS_HEIGHT - 8,
+    'MOVE WASD/ARROWS/CLICK · SNEAK SHIFT · ROTATE Q/E/CLICK · PEEK TAB/C/R-HOLD · EMP X · LIGHT F · PAUSE ESC',
+    Math.round(CANVAS_WIDTH * 0.5),
+    CANVAS_HEIGHT - 7,
     CANVAS_WIDTH - 24
   );
   ctx.restore();

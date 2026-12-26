@@ -171,21 +171,23 @@ export function renderPrismPrompts(ctx, prisms = []) {
     }
 
     const isLocked = prism.empLockTimer > 0 || prism.rotatable === false;
-    const label = isLocked ? 'LOCKED' : '[Q / E] Rotate 90°';
-    const boxW = isLocked ? 66 : 114;
-    const boxH = 20;
-    const px = prism.x;
-    const py = prism.y - 26;
+    const label = isLocked ? 'LOCKED' : 'Q/E · CLICK: ROTATE';
+    const boxW = isLocked ? 68 : 136;
+    const boxH = 22;
+    const px = Math.round(prism.x);
+    const py = Math.round(prism.y - 28);
 
     ctx.save();
-    ctx.fillStyle = 'rgba(7, 12, 20, 0.88)';
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = 'rgba(7, 12, 20, 0.94)';
     ctx.fillRect(px - boxW / 2, py - boxH / 2, boxW, boxH);
-    ctx.strokeStyle = isLocked ? 'rgba(255, 107, 107, 0.7)' : 'rgba(59, 232, 208, 0.75)';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = isLocked ? '#ff6b6b' : '#3be8d0';
+    ctx.lineWidth = 1.2;
     ctx.strokeRect(px - boxW / 2, py - boxH / 2, boxW, boxH);
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = isLocked ? '#ff8b8b' : '#e4fcf8';
+    ctx.fillStyle = isLocked ? '#ff9d9d' : '#eefcf9';
     ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(label, px, py + 4);
     ctx.restore();
