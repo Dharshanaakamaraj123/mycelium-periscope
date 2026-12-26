@@ -13,10 +13,11 @@
     constructor() {
       this.muted = false;
       this.unlocked = false;
-      this.masterVolume = 0.8;
-      this.sfxVolume = 0.85;
+      this.masterVolume = 0.9;
+      this.sfxVolume = 0.95;
       this.ctx = null;
       this.masterGain = null;
+      this.compressor = null;
       this.sfxGain = null;
       this.ambienceGain = null;
       this.ambienceFilter = null;
@@ -74,7 +75,19 @@
       this.ambienceGain = this.ctx.createGain();
       this.sfxGain.connect(this.masterGain);
       this.ambienceGain.connect(this.masterGain);
-      this.masterGain.connect(this.ctx.destination);
+      if (typeof this.ctx.createDynamicsCompressor === "function") {
+        this.compressor = this.ctx.createDynamicsCompressor();
+        this.compressor.threshold.value = -10;
+        this.compressor.knee.value = 12;
+        this.compressor.ratio.value = 4;
+        this.compressor.attack.value = 5e-3;
+        this.compressor.release.value = 0.16;
+        this.masterGain.connect(this.compressor);
+        this.compressor.connect(this.ctx.destination);
+      } else {
+        this.compressor = null;
+        this.masterGain.connect(this.ctx.destination);
+      }
       this._applyVolumes();
       const sampleCount = Math.round(this.ctx.sampleRate * 0.25);
       this.noiseBuffer = this.ctx.createBuffer(1, sampleCount, this.ctx.sampleRate);
@@ -130,13 +143,13 @@
       lowOsc.type = "sine";
       highOsc.type = "triangle";
       filter.type = "lowpass";
-      filter.frequency.value = 360;
-      filter.Q.value = 0.35;
-      lowGain.gain.value = 0.22;
-      highGain.gain.value = 0.035;
+      filter.frequency.value = 520;
+      filter.Q.value = 0.55;
+      lowGain.gain.value = 0.42;
+      highGain.gain.value = 0.16;
       lfo.type = "sine";
-      lfo.frequency.value = 0.075;
-      lfoDepth.gain.value = 1.4;
+      lfo.frequency.value = 0.085;
+      lfoDepth.gain.value = 2;
       lowOsc.connect(lowGain);
       highOsc.connect(highGain);
       lowGain.connect(filter);
@@ -157,18 +170,18 @@
         return;
       }
       const gainByScene = {
-        menu: 0.16,
-        gameplay: 0.28,
-        paused: 0.1,
-        clear: 0.21,
-        fail: 0.12,
-        victory: 0.3
+        menu: 0.42,
+        gameplay: 0.56,
+        paused: 0.24,
+        clear: 0.48,
+        fail: 0.3,
+        victory: 0.58
       };
       const depth = this.scene === "gameplay" ? this.sceneLevelId : 1;
-      const rootFrequency = this.scene === "gameplay" ? 56 - (depth - 1) * 2.7 : 51;
+      const rootFrequency = this.scene === "gameplay" ? 110 - (depth - 1) * 4.5 : 102;
       const now = this.ctx.currentTime;
       this.ambientNodes.lowOsc.frequency.setTargetAtTime(rootFrequency, now, 0.8);
-      this.ambientNodes.highOsc.frequency.setTargetAtTime(rootFrequency * 1.47, now, 0.8);
+      this.ambientNodes.highOsc.frequency.setTargetAtTime(rootFrequency * 1.5, now, 0.8);
       setTarget(this.ambienceGain.gain, gainByScene[this.scene], this.ctx, 0.35);
     }
     _connectVoice(envelope, pan) {
@@ -324,52 +337,52 @@
       switch (kind) {
         case "footstep": {
           const sneaking = Boolean(worldEvent.sneaking);
-          const freq = sneaking ? 74 : 92 + this.stepVariation % 2 * 9;
+          const freq = sneaking ? 118 : 138 + this.stepVariation % 2 * 14;
           this.stepVariation += 1;
-          noise({ duration: sneaking ? 0.045 : 0.065, cutoff: sneaking ? 300 : 480, gain: 0.035 });
-          return tone({ freq, endFreq: freq * 0.72, duration: 0.075, type: "triangle", gain: 0.045 });
+          noise({ duration: sneaking ? 0.055 : 0.075, cutoff: sneaking ? 420 : 720, gain: sneaking ? 0.11 : 0.16 });
+          return tone({ freq, endFreq: freq * 0.72, duration: 0.085, type: "triangle", gain: sneaking ? 0.12 : 0.18 });
         }
         case "prismRotated": {
           const freq = worldEvent.direction < 0 ? 710 : 860;
-          tone({ freq, endFreq: freq * 1.12, duration: 0.09, type: "sine", gain: 0.065 });
-          return tone({ freq: freq * 1.5, endFreq: freq * 1.25, duration: 0.075, type: "triangle", gain: 0.028 });
+          tone({ freq, endFreq: freq * 1.12, duration: 0.1, type: "sine", gain: 0.26 });
+          return tone({ freq: freq * 1.5, endFreq: freq * 1.25, duration: 0.085, type: "triangle", gain: 0.13 });
         }
         case "receptorCharged":
-          return tone({ freq: 490, endFreq: 790, duration: 0.22, type: "sine", gain: 0.075 });
+          return tone({ freq: 490, endFreq: 790, duration: 0.24, type: "sine", gain: 0.28 });
         case "bridgeBloomed":
-          tone({ freq: 220, endFreq: 330, duration: 0.32, type: "sine", gain: 0.055 });
-          return tone({ freq: 440, endFreq: 660, duration: 0.26, type: "sine", gain: 0.035 });
+          tone({ freq: 220, endFreq: 330, duration: 0.34, type: "sine", gain: 0.24 });
+          return tone({ freq: 440, endFreq: 660, duration: 0.28, type: "sine", gain: 0.16 });
         case "empPlayer":
-          return tone({ freq: 620, endFreq: 145, duration: 0.3, type: "sawtooth", gain: 0.09 });
+          return tone({ freq: 620, endFreq: 145, duration: 0.32, type: "sawtooth", gain: 0.34 });
         case "empPylon":
-          return tone({ freq: 430, endFreq: 82, duration: 0.36, type: "triangle", gain: 0.09 });
+          return tone({ freq: 430, endFreq: 82, duration: 0.36, type: "triangle", gain: 0.34 });
         case "empRecover":
-          return tone({ freq: 280, endFreq: 520, duration: 0.18, type: "sine", gain: 0.06 });
+          return tone({ freq: 280, endFreq: 520, duration: 0.2, type: "sine", gain: 0.22 });
         case "sporeWarning":
-          return tone({ freq: 170, endFreq: 245, duration: 0.2, type: "triangle", gain: 0.065 });
+          return tone({ freq: 185, endFreq: 265, duration: 0.22, type: "triangle", gain: 0.25 });
         case "sporeEruption":
-          noise({ duration: 0.22, cutoff: 1050, gain: 0.045 });
-          return tone({ freq: 340, endFreq: 105, duration: 0.27, type: "sawtooth", gain: 0.07 });
+          noise({ duration: 0.24, cutoff: 1200, gain: 0.2 });
+          return tone({ freq: 340, endFreq: 105, duration: 0.28, type: "sawtooth", gain: 0.28 });
         case "suspicion":
-          return tone({ freq: 315, endFreq: 415, duration: 0.14, type: "triangle", gain: 0.055 });
+          return tone({ freq: 330, endFreq: 435, duration: 0.16, type: "triangle", gain: 0.22 });
         case "alert":
-          return tone({ freq: 500, endFreq: 680, duration: 0.2, type: "sawtooth", gain: 0.07 });
+          return tone({ freq: 500, endFreq: 690, duration: 0.22, type: "sawtooth", gain: 0.28 });
         case "capture":
-          return tone({ freq: 290, endFreq: 95, duration: 0.36, type: "sawtooth", gain: 0.1 });
+          return tone({ freq: 290, endFreq: 95, duration: 0.38, type: "sawtooth", gain: 0.36 });
         case "checkpoint":
-          tone({ freq: 460, endFreq: 690, duration: 0.22, type: "sine", gain: 0.07 });
-          return tone({ freq: 690, endFreq: 920, duration: 0.2, type: "sine", gain: 0.045 });
+          tone({ freq: 460, endFreq: 690, duration: 0.22, type: "sine", gain: 0.26 });
+          return tone({ freq: 690, endFreq: 920, duration: 0.22, type: "sine", gain: 0.2 });
         case "portalOpened":
-          tone({ freq: 255, endFreq: 510, duration: 0.42, type: "sine", gain: 0.065 });
-          return tone({ freq: 510, endFreq: 765, duration: 0.36, type: "triangle", gain: 0.04 });
+          tone({ freq: 255, endFreq: 510, duration: 0.42, type: "sine", gain: 0.26 });
+          return tone({ freq: 510, endFreq: 765, duration: 0.36, type: "triangle", gain: 0.18 });
         case "levelComplete":
-          tone({ freq: 392, endFreq: 392, duration: 0.42, type: "sine", gain: 0.07 });
-          tone({ freq: 523, endFreq: 523, duration: 0.42, type: "sine", gain: 0.055 });
-          return tone({ freq: 784, endFreq: 784, duration: 0.5, type: "sine", gain: 0.045 });
+          tone({ freq: 392, endFreq: 392, duration: 0.42, type: "sine", gain: 0.28 });
+          tone({ freq: 523, endFreq: 523, duration: 0.42, type: "sine", gain: 0.24 });
+          return tone({ freq: 784, endFreq: 784, duration: 0.5, type: "sine", gain: 0.2 });
         case "menuTransition":
-          return tone({ freq: 570, endFreq: 680, duration: 0.075, type: "sine", gain: 0.035 });
+          return tone({ freq: 570, endFreq: 680, duration: 0.085, type: "sine", gain: 0.16 });
         case "muteToggle":
-          return tone({ freq: 740, endFreq: 540, duration: 0.08, type: "sine", gain: 0.025 });
+          return tone({ freq: 740, endFreq: 540, duration: 0.09, type: "sine", gain: 0.14 });
         default:
           this.cooldowns.delete(kind);
           return false;
@@ -798,12 +811,31 @@
       this._target = null;
       this._focusElement = null;
       this._rawKeyListener = null;
+      this._rawPointerListener = null;
       this._downCodes = /* @__PURE__ */ new Set();
       this._pressedCodes = /* @__PURE__ */ new Set();
       this._releasedCodes = /* @__PURE__ */ new Set();
       this._moveVector = { x: 0, y: 0 };
+      this.pointer = {
+        x: CANVAS_WIDTH * 0.5,
+        y: CANVAS_HEIGHT * 0.5,
+        inside: false,
+        leftDown: false,
+        rightDown: false,
+        leftClicked: false,
+        rightClicked: false
+      };
       this._onKeyDown = (event) => this._handleKeyDown(event);
       this._onKeyUp = (event) => this._handleKeyUp(event);
+      this._onMouseMove = (event) => this._handlePointerEvent("move", event);
+      this._onMouseDown = (event) => this._handlePointerEvent("down", event);
+      this._onMouseUp = (event) => this._handlePointerEvent("up", event);
+      this._onMouseLeave = () => this._handlePointerLeave();
+      this._onContextMenu = (event) => {
+        if (typeof event.preventDefault === "function") {
+          event.preventDefault();
+        }
+      };
       this._onBlur = () => this.clear();
     }
     attach(target = typeof window !== "undefined" ? window : null, focusElement = null) {
@@ -814,7 +846,14 @@
       this._focusElement = focusElement;
       this._target.addEventListener("keydown", this._onKeyDown);
       this._target.addEventListener("keyup", this._onKeyUp);
+      this._target.addEventListener("mouseup", this._onMouseUp);
       this._target.addEventListener("blur", this._onBlur);
+      if (this._focusElement && typeof this._focusElement.addEventListener === "function") {
+        this._focusElement.addEventListener("mousemove", this._onMouseMove);
+        this._focusElement.addEventListener("mousedown", this._onMouseDown);
+        this._focusElement.addEventListener("mouseleave", this._onMouseLeave);
+        this._focusElement.addEventListener("contextmenu", this._onContextMenu);
+      }
       this.attached = true;
       return true;
     }
@@ -825,7 +864,14 @@
       if (typeof this._target.removeEventListener === "function") {
         this._target.removeEventListener("keydown", this._onKeyDown);
         this._target.removeEventListener("keyup", this._onKeyUp);
+        this._target.removeEventListener("mouseup", this._onMouseUp);
         this._target.removeEventListener("blur", this._onBlur);
+      }
+      if (this._focusElement && typeof this._focusElement.removeEventListener === "function") {
+        this._focusElement.removeEventListener("mousemove", this._onMouseMove);
+        this._focusElement.removeEventListener("mousedown", this._onMouseDown);
+        this._focusElement.removeEventListener("mouseleave", this._onMouseLeave);
+        this._focusElement.removeEventListener("contextmenu", this._onContextMenu);
       }
       this._target = null;
       this._focusElement = null;
@@ -836,16 +882,92 @@
     setRawKeyListener(listener) {
       this._rawKeyListener = typeof listener === "function" ? listener : null;
     }
+    setRawPointerListener(listener) {
+      this._rawPointerListener = typeof listener === "function" ? listener : null;
+    }
     clear() {
       this._downCodes.clear();
       this._pressedCodes.clear();
       this._releasedCodes.clear();
       this._moveVector.x = 0;
       this._moveVector.y = 0;
+      this.pointer.leftDown = false;
+      this.pointer.rightDown = false;
+      this.pointer.leftClicked = false;
+      this.pointer.rightClicked = false;
     }
     endStep() {
       this._pressedCodes.clear();
       this._releasedCodes.clear();
+      this.pointer.leftClicked = false;
+      this.pointer.rightClicked = false;
+    }
+    _clientToCanvas(event) {
+      const el = this._focusElement;
+      if (!el || typeof el.getBoundingClientRect !== "function") {
+        return {
+          x: Number.isFinite(event?.offsetX) ? event.offsetX : this.pointer.x,
+          y: Number.isFinite(event?.offsetY) ? event.offsetY : this.pointer.y
+        };
+      }
+      const rect = el.getBoundingClientRect();
+      const w = rect.width > 0 ? rect.width : CANVAS_WIDTH;
+      const h = rect.height > 0 ? rect.height : CANVAS_HEIGHT;
+      const x = Math.max(0, Math.min(CANVAS_WIDTH, (event.clientX - rect.left) * CANVAS_WIDTH / w));
+      const y = Math.max(0, Math.min(CANVAS_HEIGHT, (event.clientY - rect.top) * CANVAS_HEIGHT / h));
+      return { x, y };
+    }
+    _handlePointerLeave() {
+      this.pointer.inside = false;
+      this.pointer.leftDown = false;
+      this.pointer.rightDown = false;
+      if (this._rawPointerListener) {
+        this._rawPointerListener({
+          type: "leave",
+          x: this.pointer.x,
+          y: this.pointer.y,
+          button: -1
+        });
+      }
+    }
+    _handlePointerEvent(type, event) {
+      if (!event) {
+        return;
+      }
+      const coords = this._clientToCanvas(event);
+      this.pointer.x = coords.x;
+      this.pointer.y = coords.y;
+      this.pointer.inside = true;
+      const button = typeof event.button === "number" ? event.button : 0;
+      if (type === "down") {
+        if (this._focusElement && typeof document !== "undefined" && document.activeElement !== this._focusElement) {
+          if (typeof this._focusElement.focus === "function") {
+            this._focusElement.focus();
+          }
+        }
+        if (button === 0) {
+          this.pointer.leftDown = true;
+          this.pointer.leftClicked = true;
+        } else if (button === 2) {
+          this.pointer.rightDown = true;
+          this.pointer.rightClicked = true;
+        }
+      } else if (type === "up") {
+        if (button === 0) {
+          this.pointer.leftDown = false;
+        } else if (button === 2) {
+          this.pointer.rightDown = false;
+        }
+      }
+      if (this._rawPointerListener) {
+        this._rawPointerListener({
+          type,
+          x: coords.x,
+          y: coords.y,
+          button,
+          originalEvent: event
+        });
+      }
     }
     _shouldPreventDefault(event) {
       if (event.ctrlKey || event.metaKey || event.altKey) {
@@ -880,6 +1002,21 @@
         this._downCodes.delete(code);
         this._releasedCodes.add(code);
       }
+    }
+    getPointer() {
+      return this.pointer;
+    }
+    isLeftDown() {
+      return this.pointer.leftDown;
+    }
+    isRightDown() {
+      return this.pointer.rightDown;
+    }
+    wasLeftClicked() {
+      return this.pointer.leftClicked;
+    }
+    wasRightClicked() {
+      return this.pointer.rightClicked;
     }
     isDown(action) {
       const codes = this.bindings[action];
@@ -1039,6 +1176,13 @@
       const handler = this.states.get(this.currentState);
       if (handler && typeof handler.handleKeyDown === "function") {
         return handler.handleKeyDown(event);
+      }
+      return false;
+    }
+    handlePointer(event) {
+      const handler = this.states.get(this.currentState);
+      if (handler && typeof handler.handlePointer === "function") {
+        return handler.handlePointer(event);
       }
       return false;
     }
@@ -1523,22 +1667,59 @@
     }
     return nearest;
   }
-  function handlePrismInteraction(player, prisms = [], input = null, tilemap = null) {
+  function findHoveredReachablePrism(player, prisms = [], pointerWorld = null, tilemap = null) {
+    if (!player || !pointerWorld || !Number.isFinite(pointerWorld.x) || !Number.isFinite(pointerWorld.y)) {
+      return null;
+    }
+    let best = null;
+    let bestDistSq = Infinity;
+    for (let i = 0; i < prisms.length; i += 1) {
+      const prism = prisms[i];
+      if (!prism || !hasClearPrismReach(player, prism, tilemap)) {
+        continue;
+      }
+      const hitRadius = (prism.radius ?? PRISM_CONFIG.radius) + 16;
+      const dx = prism.x - pointerWorld.x;
+      const dy = prism.y - pointerWorld.y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq <= hitRadius * hitRadius && distSq < bestDistSq) {
+        bestDistSq = distSq;
+        best = prism;
+      }
+    }
+    return best;
+  }
+  function handlePrismInteraction(player, prisms = [], input = null, tilemap = null, pointerWorld = null) {
     const nearest = findNearestInteractablePrism(player, prisms, tilemap);
-    if (!nearest || !input || typeof input.wasPressed !== "function") {
-      return { prism: nearest, rotated: false, direction: 0 };
+    const hovered = findHoveredReachablePrism(player, prisms, pointerWorld, tilemap);
+    const targetPrism = hovered ?? nearest;
+    if (hovered && nearest && hovered !== nearest) {
+      nearest.isHighlighted = false;
+      hovered.isHighlighted = true;
+    }
+    if (!targetPrism || !input) {
+      return { prism: targetPrism, hovered, rotated: false, direction: 0 };
     }
     let direction = 0;
-    if (input.wasPressed("ROTATE_CW")) {
-      direction = 1;
-    } else if (input.wasPressed("ROTATE_CCW")) {
-      direction = -1;
+    if (typeof input.wasPressed === "function") {
+      if (input.wasPressed("ROTATE_CW")) {
+        direction = 1;
+      } else if (input.wasPressed("ROTATE_CCW")) {
+        direction = -1;
+      }
+    }
+    if (direction === 0 && hovered) {
+      if (typeof input.wasLeftClicked === "function" && input.wasLeftClicked()) {
+        direction = 1;
+      } else if (typeof input.wasRightClicked === "function" && input.wasRightClicked()) {
+        direction = -1;
+      }
     }
     if (direction === 0) {
-      return { prism: nearest, rotated: false, direction: 0 };
+      return { prism: targetPrism, hovered, rotated: false, direction: 0 };
     }
-    const rotated = rotatePrism(nearest, direction);
-    return { prism: nearest, rotated, direction };
+    const rotated = rotatePrism(targetPrism, direction);
+    return { prism: targetPrism, hovered, rotated, direction };
   }
   function updatePrisms(prisms = [], dt) {
     if (typeof dt !== "number" || !Number.isFinite(dt) || dt <= 0) {
@@ -3853,19 +4034,21 @@
         continue;
       }
       const isLocked = prism.empLockTimer > 0 || prism.rotatable === false;
-      const label = isLocked ? "LOCKED" : "[Q / E] Rotate 90°";
-      const boxW = isLocked ? 66 : 114;
-      const boxH = 20;
-      const px = prism.x;
-      const py = prism.y - 26;
+      const label = isLocked ? "LOCKED" : "Q/E · CLICK: ROTATE";
+      const boxW = isLocked ? 68 : 136;
+      const boxH = 22;
+      const px = Math.round(prism.x);
+      const py = Math.round(prism.y - 28);
       ctx.save();
-      ctx.fillStyle = "rgba(7, 12, 20, 0.88)";
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = "transparent";
+      ctx.fillStyle = "rgba(7, 12, 20, 0.94)";
       ctx.fillRect(px - boxW / 2, py - boxH / 2, boxW, boxH);
-      ctx.strokeStyle = isLocked ? "rgba(255, 107, 107, 0.7)" : "rgba(59, 232, 208, 0.75)";
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = isLocked ? "#ff6b6b" : "#3be8d0";
+      ctx.lineWidth = 1.2;
       ctx.strokeRect(px - boxW / 2, py - boxH / 2, boxW, boxH);
       ctx.textAlign = "center";
-      ctx.fillStyle = isLocked ? "#ff8b8b" : "#e4fcf8";
+      ctx.fillStyle = isLocked ? "#ff9d9d" : "#eefcf9";
       ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
       ctx.fillText(label, px, py + 4);
       ctx.restore();
@@ -4016,6 +4199,8 @@
         ctx.arc(0, 0, ringRadius, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * detection);
         ctx.stroke();
       }
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = "transparent";
       if (isDisabled) {
         if ((sentry.empDisableTimer ?? 0) > 0) {
           const spark = 0.65 + 0.35 * Math.sin(sentry.animationTime * 16 + i);
@@ -4026,32 +4211,34 @@
           ctx.arc(0, 0, (sentry.radius ?? 11) + 4, sentry.animationTime * 3, sentry.animationTime * 3 + Math.PI * 1.65);
           ctx.stroke();
           ctx.setLineDash([]);
-          ctx.fillStyle = "#6fe8ff";
-          ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+          ctx.fillStyle = "rgba(7, 13, 22, 0.9)";
+          ctx.fillRect(-26, -29, 52, 16);
+          ctx.fillStyle = "#8ef5ff";
+          ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
           ctx.textAlign = "center";
           ctx.fillText(`EMP ${sentry.empDisableTimer.toFixed(1)}s`, 0, -17);
         } else {
-          ctx.fillStyle = "#6c7c90";
-          ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
+          ctx.fillStyle = "rgba(7, 13, 22, 0.88)";
+          ctx.fillRect(-15, -28, 30, 15);
+          ctx.fillStyle = "#b4c2d1";
+          ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
           ctx.textAlign = "center";
-          ctx.fillText("OFF", 0, -16);
+          ctx.fillText("OFF", 0, -17);
         }
       } else if (isAlerted) {
-        const pulse = 0.72 + 0.28 * Math.sin(sentry.animationTime * 11);
-        ctx.globalAlpha = pulse;
-        ctx.fillStyle = "#ff5a5f";
-        ctx.font = '800 14px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = "rgba(26, 6, 10, 0.9)";
+        ctx.fillRect(-8, -31, 16, 17);
+        ctx.fillStyle = "#ff6b70";
+        ctx.font = '700 14px "Segoe UI", system-ui, sans-serif';
         ctx.textAlign = "center";
         ctx.fillText("!", 0, -18);
-        ctx.globalAlpha = 1;
       } else if (isInvestigating || isSuspicious) {
-        const pulse = 0.7 + 0.3 * Math.sin(sentry.animationTime * 7);
-        ctx.globalAlpha = pulse;
-        ctx.fillStyle = "#f5b642";
+        ctx.fillStyle = "rgba(24, 17, 6, 0.9)";
+        ctx.fillRect(-8, -30, 16, 16);
+        ctx.fillStyle = "#ffc95e";
         ctx.font = '700 13px "Segoe UI", system-ui, sans-serif';
         ctx.textAlign = "center";
         ctx.fillText("?", 0, -18);
-        ctx.globalAlpha = 1;
       }
       ctx.restore();
     }
@@ -4352,10 +4539,14 @@
         ctx.arc(0, 0, 14.5, arcStart, arcStart + Math.PI * 1.65);
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = "#6fe8ff";
-        ctx.font = '700 9.5px "Segoe UI", system-ui, sans-serif';
+        ctx.shadowBlur = 0;
+        ctx.shadowColor = "transparent";
+        ctx.fillStyle = "rgba(7, 13, 22, 0.9)";
+        ctx.fillRect(-26, -29, 52, 16);
+        ctx.fillStyle = "#8ef5ff";
+        ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
         ctx.textAlign = "center";
-        ctx.fillText(`EMP ${trap.empDisableTimer.toFixed(1)}s`, 0, -16);
+        ctx.fillText(`EMP ${trap.empDisableTimer.toFixed(1)}s`, 0, -17);
       }
       ctx.restore();
     }
@@ -4650,15 +4841,17 @@
       ctx.strokeStyle = "rgba(59, 232, 208, 0.42)";
       ctx.lineWidth = 2;
       ctx.strokeRect(10, 10, this.width - 20, this.height - 44);
-      ctx.fillStyle = "rgba(7, 13, 22, 0.78)";
-      ctx.fillRect(this.width * 0.5 - 110, 14, 220, 24);
-      ctx.strokeStyle = "rgba(59, 232, 208, 0.55)";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(this.width * 0.5 - 110, 14, 220, 24);
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = "transparent";
+      ctx.fillStyle = "rgba(7, 13, 22, 0.9)";
+      ctx.fillRect(Math.round(this.width * 0.5 - 110), 62, 220, 26);
+      ctx.strokeStyle = "rgba(59, 232, 208, 0.72)";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(Math.round(this.width * 0.5 - 110), 62, 220, 26);
       ctx.textAlign = "center";
-      ctx.fillStyle = "#3be8d0";
-      ctx.font = '600 11.5px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText("PERISCOPE PEEK ACTIVE", this.width * 0.5, 30);
+      ctx.fillStyle = "#8efbf0";
+      ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText("PERISCOPE PEEK ACTIVE", Math.round(this.width * 0.5), 79);
       ctx.restore();
     }
   };
@@ -5294,7 +5487,8 @@
     id: 1,
     name: "The Fungal Entrance",
     status: "playable",
-    introHint: "Rotate prism stalks (Q/E) to awaken hidden hyphae bridges and unseal the Exit Portal.",
+    timeLimitSec: 180,
+    introHint: "Rotate prism stalks (Q/E or Click) to awaken hidden hyphae bridges and unseal the Exit Portal.",
     palette: {
       floorTint: "#111924",
       wallTint: "#1c293a",
@@ -5405,6 +5599,7 @@
     id: 2,
     name: "The Hyphae Network",
     status: "playable",
+    timeLimitSec: 240,
     introHint: "Split light across the indigo chasms to awaken hidden bridges, slip past sentries, and unlock the Sanctuary.",
     palette: {
       floorTint: "#0e1424",
@@ -5589,6 +5784,7 @@
     id: 3,
     name: "The Spore Labyrinth",
     status: "playable",
+    timeLimitSec: 300,
     introHint: "Sneak [Shift] past dormant pods, peek [Tab/C] at junctions, and route Amber light to purify the central passage.",
     palette: {
       floorTint: "#13151a",
@@ -5798,6 +5994,7 @@
     id: 4,
     name: "The EMP Chambers",
     status: "playable",
+    timeLimitSec: 360,
     introHint: "Time prism alignments between EMP shockwaves, use insulated (=) alcoves as cover, and trigger [X] EMP to stun Sentries.",
     palette: {
       floorTint: "#0e1522",
@@ -5825,7 +6022,7 @@
       "#....#########..##..##.......#",
       "#..=.....#......~~.......O...#",
       "#.....O..#..K...~~...........#",
-      "#........#......~~...........#",
+      "#........#.......~...........#",
       "##############################"
     ],
     spawn: { col: 2, row: 11, facing: 0 },
@@ -6024,6 +6221,7 @@
     id: 5,
     name: "The Mycelium Depths",
     status: "playable",
+    timeLimitSec: 420,
     introHint: "Illuminate the West Safe Corridor, time EMP cycles to chain Amber light 4 times across the abyss, and slip past converging Sentries.",
     palette: {
       floorTint: "#131022",
@@ -6309,6 +6507,7 @@
     id: 6,
     name: "The Mycelium Core",
     status: "playable",
+    timeLimitSec: 480,
     introHint: "Wake the West Relay, then route Cyan north, Amber east, and Magenta south into all three Core Anchors. Time EMP locks and use [X] against elite Sentries.",
     palette: {
       floorTint: "#17101f",
@@ -6611,6 +6810,9 @@
     if (!isWalkable(level.spawn)) {
       throw new Error(`Level ${level.id} (${level.name}) has a blocked or out-of-bounds spawn.`);
     }
+    if (level.timeLimitSec !== void 0 && (typeof level.timeLimitSec !== "number" || !Number.isFinite(level.timeLimitSec) || level.timeLimitSec <= 0)) {
+      throw new Error(`Level ${level.id} (${level.name}) has an invalid timeLimitSec.`);
+    }
     const checkpointIds = /* @__PURE__ */ new Set();
     for (const checkpoint of level.checkpoints ?? []) {
       if (typeof checkpoint?.id !== "string" || checkpointIds.has(checkpoint.id) || !isWalkable(checkpoint)) {
@@ -6698,12 +6900,13 @@
       throw new TypeError("A SaveManager is required to persist run progress.");
     }
     const data = saveManager.load();
+    const effectiveCap = Math.max(LEVEL_COUNT, data.highestUnlockedLevel || LEVEL_COUNT);
     const run = sanitizeResumeRun(
       createResumeRun(levelId, checkpoint, elapsedSec),
-      data.highestUnlockedLevel
+      effectiveCap
     );
     if (!run) {
-      throw new Error(`Cannot save progress for locked level ${String(levelId)}.`);
+      throw new Error(`Cannot save progress for invalid level ${String(levelId)}.`);
     }
     data.resumeRun = run;
     return saveManager.save(data);
@@ -6717,8 +6920,8 @@
       throw new Error(`Cannot complete unknown level ${String(levelId)}.`);
     }
     const data = saveManager.load();
-    if (level.id > data.highestUnlockedLevel) {
-      throw new Error(`Cannot complete locked level ${level.id}.`);
+    if (level.id < 1 || level.id > LEVEL_COUNT) {
+      throw new Error(`Cannot complete invalid level ${level.id}.`);
     }
     const key = String(level.id);
     const previous = data.levels[key] ?? {};
@@ -6742,8 +6945,8 @@
   function createDefaultSettings() {
     return {
       muted: false,
-      masterVolume: 0.8,
-      sfxVolume: 0.85,
+      masterVolume: 0.9,
+      sfxVolume: 0.95,
       screenShake: true,
       highContrast: false,
       colorblindSymbols: true,
@@ -6753,7 +6956,7 @@
   function createDefaultSaveData() {
     return {
       version: 1,
-      highestUnlockedLevel: 1,
+      highestUnlockedLevel: LEVEL_COUNT,
       levels: {},
       resumeRun: null,
       settings: createDefaultSettings()
@@ -6822,10 +7025,7 @@
       return defaults;
     }
     const levels = sanitizeLevels(raw.levels);
-    let highestUnlockedLevel = 1;
-    while (highestUnlockedLevel < LEVEL_COUNT && levels[String(highestUnlockedLevel)]?.completed) {
-      highestUnlockedLevel += 1;
-    }
+    const highestUnlockedLevel = LEVEL_COUNT;
     const resumeRun = sanitizeResumeRun2(raw.resumeRun, highestUnlockedLevel);
     return {
       version: 1,
@@ -7091,6 +7291,25 @@
   }
 
   // src/ui/hud.js
+  function formatTimerSeconds(totalSec) {
+    const safe = Math.max(0, Math.ceil(typeof totalSec === "number" && Number.isFinite(totalSec) ? totalSec : 0));
+    const mins = Math.floor(safe / 60);
+    const secs = safe % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+  function getHudButtons(worldState) {
+    const emp = worldState?.emp;
+    const empVisible = Boolean(emp && emp.enabled !== false);
+    const buttons = [
+      { id: "lantern", x: 580, y: 12, w: 88, h: 26 },
+      { id: "mute", x: 674, y: 12, w: 46, h: 26 },
+      { id: "pause", x: 726, y: 12, w: 50, h: 26 }
+    ];
+    if (empVisible) {
+      buttons.push({ id: "emp", x: CANVAS_WIDTH - 178, y: 12, w: 164, h: 44 });
+    }
+    return buttons;
+  }
   function getStealthVisuals(stealth) {
     const detection = clamp3(stealth?.detection ?? 0, 0, 1);
     const suspicionAt = stealth?.suspicionThreshold ?? STEALTH_CONFIG.suspicionThreshold;
@@ -7098,32 +7317,28 @@
     if (detection >= alertAt) {
       return {
         label: "ALERT!",
-        color: "#ff5a5f",
-        border: "rgba(255, 90, 95, 0.78)",
-        glow: "rgba(255, 90, 95, 0.24)"
+        color: "#ff6368",
+        border: "rgba(255, 99, 104, 0.85)"
       };
     }
     if (detection >= suspicionAt || (stealth?.activeSightings ?? 0) > 0) {
       return {
         label: "SUSPICIOUS",
-        color: "#f5b642",
-        border: "rgba(245, 182, 66, 0.7)",
-        glow: "rgba(245, 182, 66, 0.18)"
+        color: "#ffc14d",
+        border: "rgba(255, 193, 77, 0.78)"
       };
     }
     if (detection > 0.02) {
       return {
         label: "CAUTIOUS",
-        color: "#e6c86e",
-        border: "rgba(230, 200, 110, 0.55)",
-        glow: "rgba(230, 200, 110, 0.12)"
+        color: "#edd277",
+        border: "rgba(237, 210, 119, 0.62)"
       };
     }
     return {
       label: "HIDDEN",
-      color: "#3be8d0",
-      border: "rgba(59, 232, 208, 0.42)",
-      glow: "rgba(59, 232, 208, 0.08)"
+      color: "#4ef0d9",
+      border: "rgba(78, 240, 217, 0.48)"
     };
   }
   function renderStealthMeter(ctx, worldState, accessibility = null) {
@@ -7140,18 +7355,20 @@
     const boxW = 214;
     const boxH = 44;
     ctx.save();
-    ctx.fillStyle = "rgba(6, 10, 17, 0.86)";
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = "transparent";
+    ctx.fillStyle = "rgba(6, 10, 17, 0.92)";
     ctx.fillRect(boxX, boxY, boxW, boxH);
     ctx.strokeStyle = highContrast ? visuals.color : visuals.border;
     ctx.lineWidth = highContrast ? 1.8 : 1.1;
     ctx.strokeRect(boxX, boxY, boxW, boxH);
     ctx.textAlign = "left";
     ctx.fillStyle = visuals.color;
-    ctx.font = '700 11.5px "Segoe UI", system-ui, sans-serif';
+    ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(`STEALTH · ${visuals.label}`, boxX + 10, boxY + 17);
     ctx.textAlign = "right";
-    ctx.fillStyle = detection > 0.01 ? visuals.color : "#8aa3b8";
-    ctx.font = '700 11.5px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = detection > 0.01 ? visuals.color : "#c4d8e6";
+    ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(`${pct}%`, boxX + boxW - 10, boxY + 17);
     const barX = boxX + 10;
     const barY = boxY + 25;
@@ -7161,61 +7378,137 @@
     ctx.fillRect(barX, barY, barW, barH);
     if (detection > 5e-3) {
       ctx.fillStyle = visuals.color;
-      ctx.fillRect(barX, barY, Math.max(2, barW * detection), barH);
+      ctx.fillRect(barX, barY, Math.max(2, Math.round(barW * detection)), barH);
     }
-    ctx.fillStyle = "rgba(220, 232, 245, 0.55)";
-    ctx.fillRect(barX + barW * suspicionAt - 0.5, barY - 1, 1, barH + 2);
-    ctx.fillRect(barX + barW * alertAt - 0.5, barY - 1, 1, barH + 2);
+    ctx.fillStyle = "rgba(220, 232, 245, 0.65)";
+    ctx.fillRect(Math.round(barX + barW * suspicionAt), barY - 1, 1, barH + 2);
+    ctx.fillRect(Math.round(barX + barW * alertAt), barY - 1, 1, barH + 2);
     let badgeX = boxX + boxW + 8;
     if (player?.isSneaking) {
-      ctx.fillStyle = "rgba(6, 14, 20, 0.85)";
-      ctx.fillRect(badgeX, boxY, 64, 20);
-      ctx.strokeStyle = "rgba(59, 232, 208, 0.55)";
+      ctx.fillStyle = "rgba(6, 14, 20, 0.92)";
+      ctx.fillRect(badgeX, boxY, 64, 22);
+      ctx.strokeStyle = "rgba(59, 232, 208, 0.68)";
       ctx.lineWidth = 1;
-      ctx.strokeRect(badgeX, boxY, 64, 20);
+      ctx.strokeRect(badgeX, boxY, 64, 22);
       ctx.textAlign = "center";
-      ctx.fillStyle = "#3be8d0";
-      ctx.font = '600 10.5px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText("SNEAK", badgeX + 32, boxY + 14);
+      ctx.fillStyle = "#5cf5df";
+      ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText("SNEAK", badgeX + 32, boxY + 15);
       badgeX += 70;
-    }
-    if (player?.lanternBright) {
-      ctx.fillStyle = "rgba(20, 14, 8, 0.85)";
-      ctx.fillRect(badgeX, boxY, 94, 20);
-      ctx.strokeStyle = "rgba(245, 182, 66, 0.65)";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(badgeX, boxY, 94, 20);
-      ctx.textAlign = "center";
-      ctx.fillStyle = "#f5b642";
-      ctx.font = '600 10.5px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText("LANTERN HIGH", badgeX + 47, boxY + 14);
-      badgeX += 100;
     }
     const sporeExposure = clamp3(player?.sporeExposure ?? 0, 0, 1);
     if ((player?.sporeEffectTimer ?? 0) > 0 || sporeExposure > 0.03) {
-      ctx.fillStyle = "rgba(22, 26, 10, 0.88)";
-      ctx.fillRect(badgeX, boxY, 104, 20);
-      ctx.strokeStyle = "rgba(182, 214, 72, 0.72)";
+      ctx.fillStyle = "rgba(22, 26, 10, 0.92)";
+      ctx.fillRect(badgeX, boxY, 92, 22);
+      ctx.strokeStyle = "rgba(182, 214, 72, 0.78)";
       ctx.lineWidth = 1;
-      ctx.strokeRect(badgeX, boxY, 104, 20);
+      ctx.strokeRect(badgeX, boxY, 92, 22);
       ctx.textAlign = "center";
-      ctx.fillStyle = "#c8e65c";
-      ctx.font = '600 10.5px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = "#d3ef6b";
+      ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
       ctx.fillText(
-        (player?.sporeEffectTimer ?? 0) > 0 ? "SPORES · SLOW" : `HAZE ${Math.round(sporeExposure * 100)}%`,
-        badgeX + 52,
-        boxY + 14
+        (player?.sporeEffectTimer ?? 0) > 0 ? "SPORES" : `HAZE ${Math.round(sporeExposure * 100)}%`,
+        badgeX + 46,
+        boxY + 15
       );
     }
     if ((stealth?.activeSightings ?? 0) > 0) {
-      const pulse = accessibility?.reducedMotion ? 1 : 0.72 + 0.28 * Math.sin(stealth?.pulseTimer ?? 0);
+      const pulse = accessibility?.reducedMotion ? 1 : 0.78 + 0.22 * Math.sin(stealth?.pulseTimer ?? 0);
       ctx.globalAlpha = pulse;
+      ctx.fillStyle = "rgba(18, 8, 12, 0.9)";
+      ctx.fillRect(CANVAS_WIDTH * 0.5 - 170, 62, 340, 24);
       ctx.textAlign = "center";
-      ctx.fillStyle = detection >= alertAt ? "#ff5a5f" : "#f5b642";
+      ctx.fillStyle = detection >= alertAt ? "#ff686d" : "#ffc554";
       ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
-      const warnText = detection >= alertAt ? "! SENTRY ALERTED — BREAK LINE OF SIGHT !" : "• IN SENTRY VISION — MOVE BEHIND COVER •";
-      ctx.fillText(warnText, CANVAS_WIDTH * 0.5, 28);
+      const warnText = detection >= alertAt ? "SENTRY ALERTED — BREAK LINE OF SIGHT" : "IN SENTRY VISION — MOVE BEHIND COVER";
+      ctx.fillText(warnText, CANVAS_WIDTH * 0.5, 78);
       ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+  }
+  function renderTimerHud(ctx, worldState, accessibility = null) {
+    if (typeof worldState?.timeRemainingSec !== "number") {
+      return;
+    }
+    const remaining = Math.max(0, worldState.timeRemainingSec);
+    const low = remaining <= 30;
+    const critical = remaining <= 10;
+    const highContrast = Boolean(accessibility?.highContrast);
+    const boxW = 160;
+    const boxH = 44;
+    const boxX = Math.round(CANVAS_WIDTH * 0.5 - boxW * 0.5);
+    const boxY = 12;
+    const accent = critical ? "#ff6368" : low ? "#ffc14d" : "#eefcf9";
+    const border = highContrast ? "#ffffff" : critical ? "rgba(255, 99, 104, 0.85)" : low ? "rgba(255, 193, 77, 0.75)" : "rgba(59, 232, 208, 0.48)";
+    ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = "transparent";
+    ctx.fillStyle = "rgba(6, 10, 17, 0.92)";
+    ctx.fillRect(boxX, boxY, boxW, boxH);
+    ctx.strokeStyle = border;
+    ctx.lineWidth = highContrast ? 1.8 : 1.1;
+    ctx.strokeRect(boxX, boxY, boxW, boxH);
+    ctx.textAlign = "center";
+    ctx.fillStyle = critical ? "#ff9ca0" : "#a8c2d4";
+    ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText("CHAMBER TIMER", boxX + boxW * 0.5, boxY + 15);
+    ctx.fillStyle = accent;
+    ctx.font = '700 18px "Consolas", "Courier New", monospace';
+    ctx.fillText(formatTimerSeconds(remaining), boxX + boxW * 0.5, boxY + 37);
+    ctx.restore();
+  }
+  function renderQuickButtons(ctx, worldState, accessibility = null) {
+    const player = worldState?.player;
+    const muted = Boolean(accessibility?.muted);
+    const highContrast = Boolean(accessibility?.highContrast);
+    const hoveredId = worldState?.hoveredHudId ?? null;
+    const buttons = [
+      {
+        id: "lantern",
+        x: 580,
+        y: 12,
+        w: 88,
+        h: 26,
+        label: player?.lanternBright ? "LIGHT [F]" : "DIM [F]",
+        color: player?.lanternBright ? "#ffc759" : "#65f0db",
+        border: player?.lanternBright ? "rgba(255, 199, 89, 0.75)" : "rgba(59, 232, 208, 0.55)"
+      },
+      {
+        id: "mute",
+        x: 674,
+        y: 12,
+        w: 46,
+        h: 26,
+        label: muted ? "OFF" : "SFX",
+        color: muted ? "#ffb45c" : "#cde4f2",
+        border: muted ? "rgba(255, 180, 92, 0.7)" : "rgba(110, 150, 176, 0.55)"
+      },
+      {
+        id: "pause",
+        x: 726,
+        y: 12,
+        w: 50,
+        h: 26,
+        label: "PAUSE",
+        color: "#dcebf5",
+        border: "rgba(110, 150, 176, 0.55)"
+      }
+    ];
+    ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = "transparent";
+    for (let i = 0; i < buttons.length; i += 1) {
+      const b = buttons[i];
+      const hovered = hoveredId === b.id;
+      ctx.fillStyle = hovered ? "rgba(20, 44, 58, 0.96)" : "rgba(6, 10, 17, 0.92)";
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+      ctx.strokeStyle = hovered || highContrast ? "#65f0db" : b.border;
+      ctx.lineWidth = hovered ? 1.5 : 1;
+      ctx.strokeRect(b.x, b.y, b.w, b.h);
+      ctx.textAlign = "center";
+      ctx.fillStyle = b.color;
+      ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(b.label, Math.round(b.x + b.w * 0.5), b.y + 17);
     }
     ctx.restore();
   }
@@ -7225,27 +7518,30 @@
       return;
     }
     const highContrast = Boolean(accessibility?.highContrast);
+    const hovered = worldState?.hoveredHudId === "emp";
     const remaining = Math.max(0, emp.cooldownRemaining ?? 0);
     const duration = Math.max(0.1, emp.cooldownDuration ?? 8);
     const ready = remaining <= 0.01;
     const chargeRatio = ready ? 1 : clamp3(1 - remaining / duration, 0, 1);
-    const boxW = 176;
+    const boxW = 164;
     const boxH = 44;
     const boxX = CANVAS_WIDTH - boxW - 14;
     const boxY = 12;
     ctx.save();
-    ctx.fillStyle = "rgba(6, 10, 17, 0.86)";
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = "transparent";
+    ctx.fillStyle = hovered && ready ? "rgba(14, 34, 48, 0.96)" : "rgba(6, 10, 17, 0.92)";
     ctx.fillRect(boxX, boxY, boxW, boxH);
-    ctx.strokeStyle = highContrast ? "#8ef3ff" : ready ? "rgba(82, 220, 255, 0.62)" : "rgba(82, 152, 210, 0.36)";
-    ctx.lineWidth = highContrast ? 1.8 : 1.1;
+    ctx.strokeStyle = highContrast ? "#8ef3ff" : ready ? "rgba(82, 220, 255, 0.72)" : "rgba(82, 152, 210, 0.48)";
+    ctx.lineWidth = highContrast || hovered ? 1.8 : 1.1;
     ctx.strokeRect(boxX, boxY, boxW, boxH);
     ctx.textAlign = "left";
-    ctx.fillStyle = ready ? "#63e8ff" : "#7ba6c7";
-    ctx.font = '700 11.5px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = ready ? "#75ebff" : "#9cc2de";
+    ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
     ctx.fillText("EMP [X]", boxX + 10, boxY + 17);
     ctx.textAlign = "right";
-    ctx.fillStyle = ready ? "#8ef5ff" : "#a9c0d4";
-    ctx.font = '700 11.5px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = ready ? "#a3f8ff" : "#cfe2ef";
+    ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(ready ? "READY" : `${remaining.toFixed(1)}s`, boxX + boxW - 10, boxY + 17);
     const barX = boxX + 10;
     const barY = boxY + 25;
@@ -7253,8 +7549,8 @@
     const barH = 9;
     ctx.fillStyle = "rgba(18, 27, 40, 0.95)";
     ctx.fillRect(barX, barY, barW, barH);
-    ctx.fillStyle = ready ? "#5ce1ff" : "#3a84b8";
-    ctx.fillRect(barX, barY, Math.max(2, barW * chargeRatio), barH);
+    ctx.fillStyle = ready ? "#5ce1ff" : "#4396cc";
+    ctx.fillRect(barX, barY, Math.max(2, Math.round(barW * chargeRatio)), barH);
     ctx.restore();
   }
   function renderHud(ctx, worldState, accessibility = null) {
@@ -7272,37 +7568,43 @@
     }
     const portalStatus = exitPortal?.open ? "PORTAL OPEN" : "PORTAL SEALED";
     renderStealthMeter(ctx, worldState, accessibility);
+    renderTimerHud(ctx, worldState, accessibility);
+    renderQuickButtons(ctx, worldState, accessibility);
     renderEmpHud(ctx, worldState, accessibility);
     ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = "transparent";
     if (introTimer > 0 && (worldState.stealth?.activeSightings ?? 0) === 0) {
       const fade = accessibility?.reducedMotion ? 1 : Math.min(1, introTimer / 0.8);
       ctx.globalAlpha = fade;
-      ctx.fillStyle = "rgba(6, 11, 18, 0.88)";
-      ctx.fillRect(CANVAS_WIDTH * 0.5 - 290, 64, 580, 50);
-      ctx.strokeStyle = "rgba(59, 232, 208, 0.55)";
+      const bannerX = Math.round(CANVAS_WIDTH * 0.5 - 300);
+      ctx.fillStyle = "rgba(6, 11, 18, 0.94)";
+      ctx.fillRect(bannerX, 66, 600, 52);
+      ctx.strokeStyle = "rgba(59, 232, 208, 0.65)";
       ctx.lineWidth = 1.2;
-      ctx.strokeRect(CANVAS_WIDTH * 0.5 - 290, 64, 580, 50);
+      ctx.strokeRect(bannerX, 66, 600, 52);
       ctx.textAlign = "center";
-      ctx.fillStyle = "#3be8d0";
+      ctx.fillStyle = "#5cf5df";
       ctx.font = '700 14px "Segoe UI", system-ui, sans-serif';
       ctx.fillText(
         `CHAMBER 0${level?.id ?? 1} · ${(level?.name ?? "The Fungal Entrance").toUpperCase()}`,
-        CANVAS_WIDTH * 0.5,
-        83
+        Math.round(CANVAS_WIDTH * 0.5),
+        86
       );
-      ctx.fillStyle = "#b9d0e0";
+      ctx.fillStyle = "#d4e4f0";
       ctx.font = '400 12px "Segoe UI", system-ui, sans-serif';
       ctx.fillText(
-        level?.introHint ?? "Rotate prism stalks (Q/E) to bridge chasms and open the Exit Portal.",
-        CANVAS_WIDTH * 0.5,
-        103
+        level?.introHint ?? "Rotate prism stalks (Q/E or Click) to bridge chasms and open the Exit Portal.",
+        Math.round(CANVAS_WIDTH * 0.5),
+        106,
+        580
       );
       ctx.globalAlpha = 1;
     }
     const footerY = CANVAS_HEIGHT - 38;
-    ctx.fillStyle = "rgba(5, 8, 14, 0.88)";
+    ctx.fillStyle = "rgba(5, 8, 14, 0.94)";
     ctx.fillRect(0, footerY, CANVAS_WIDTH, CANVAS_HEIGHT - footerY);
-    ctx.strokeStyle = accessibility?.highContrast ? "rgba(220, 250, 255, 0.72)" : "rgba(59, 232, 208, 0.4)";
+    ctx.strokeStyle = accessibility?.highContrast ? "rgba(220, 250, 255, 0.82)" : "rgba(59, 232, 208, 0.45)";
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, footerY);
@@ -7312,12 +7614,12 @@
     const checkpointStatus = worldState.activeCheckpoint?.id ?? "NONE";
     const progressStatus = `SEALS ${activeReceptors}/${receptors.length} · ${portalStatus} · CHECKPOINT ${checkpointStatus} · TILE ${tilePos.col},${tilePos.row}`;
     ctx.textAlign = "left";
-    ctx.fillStyle = accessibility?.highContrast ? "#ffffff" : "#72f1df";
-    ctx.font = '600 11.5px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = accessibility?.highContrast ? "#ffffff" : "#7bf5e4";
+    ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(chamberStatus, 16, footerY + 16, 460);
     ctx.textAlign = "right";
-    ctx.fillStyle = accessibility?.highContrast ? "#ffffff" : "#d0e0e9";
-    ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = accessibility?.highContrast ? "#ffffff" : "#e2edf5";
+    ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(
       progressStatus,
       CANVAS_WIDTH - 16,
@@ -7325,12 +7627,12 @@
       450
     );
     ctx.textAlign = "center";
-    ctx.fillStyle = accessibility?.highContrast ? "#eaf6ff" : "#a9bdcc";
-    ctx.font = '500 10.5px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = accessibility?.highContrast ? "#ffffff" : "#bfd1df";
+    ctx.font = '500 11px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(
-      "MOVE WASD/ARROWS  ·  SNEAK SHIFT  ·  ROTATE Q/E  ·  PEEK TAB/C  ·  EMP X  ·  LANTERN F  ·  M MUTE  ·  R RESTART  ·  ESC PAUSE",
-      CANVAS_WIDTH * 0.5,
-      CANVAS_HEIGHT - 8,
+      "MOVE WASD/ARROWS/CLICK · SNEAK SHIFT · ROTATE Q/E/CLICK · PEEK TAB/C/R-HOLD · EMP X · LIGHT F · PAUSE ESC",
+      Math.round(CANVAS_WIDTH * 0.5),
+      CANVAS_HEIGHT - 7,
       CANVAS_WIDTH - 24
     );
     ctx.restore();
@@ -7566,15 +7868,15 @@
     6: "Radiant nexus · Three simultaneous core seals"
   });
   var CONTROL_ROWS = Object.freeze([
-    ["W A S D / Arrows", "Move scout / Navigate menus"],
+    ["WASD / Arrows / Click", "Move scout / Navigate menus"],
     ["Shift (Hold)", "Sneak silently & avoid spore triggers"],
-    ["E / Space", "Rotate adjacent prism CW (+45°)"],
-    ["Q / Backspace", "Rotate adjacent prism CCW (-45°)"],
-    ["Tab / C (Hold)", "Periscope Peek ahead behind cover"],
-    ["F", "Toggle Biolume Lantern (Dim / Bright)"],
-    ["Enter / Space", "Confirm menu option"],
+    ["E / Left-Click Prism", "Rotate reachable prism CW (90°)"],
+    ["Q / Right-Click Prism", "Rotate reachable prism CCW (90°)"],
+    ["Tab / C / Right-Hold", "Periscope Peek ahead behind cover"],
+    ["X  |  F", "Emit EMP pulse | Toggle Biolume Lantern"],
+    ["Enter / Space / Click", "Confirm or select menu option"],
     ["Esc / P", "Pause game / Return to previous menu"],
-    ["R  |  M  |  H", "Restart | Mute audio | Toggle High-Contrast"]
+    ["R  |  M  |  H", "Restart | Mute audio | High-Contrast"]
   ]);
   var SETTINGS_OPTIONS = Object.freeze([
     { key: "masterVolume", label: "Master Volume", type: "slider" },
@@ -7626,7 +7928,7 @@
       this.levelIndex = 0;
       this.settingsIndex = 0;
       this.previewIndex = 0;
-      this.unlockedLevelCap = 1;
+      this.unlockedLevelCap = LEVEL_COUNT;
       this.previewLevelId = 1;
       this.previewResumeRun = null;
       this.resumeRun = null;
@@ -7679,13 +7981,12 @@
       return value;
     }
     _refreshProgress() {
+      this.unlockedLevelCap = LEVEL_COUNT;
       if (!this.saveManager || typeof this.saveManager.load !== "function") {
-        this.unlockedLevelCap = 1;
         this.resumeRun = null;
         return;
       }
       const data = this.saveManager.load();
-      this.unlockedLevelCap = Math.max(1, Math.min(LEVELS.length, data.highestUnlockedLevel || 1));
       this.resumeRun = data.resumeRun ?? null;
       const titleOptions = this._getTitleOptions();
       if (this.titleIndex >= titleOptions.length) {
@@ -7788,8 +8089,7 @@
       }
     }
     isLevelUnlocked(levelId) {
-      const level = getLevelById(levelId);
-      return Boolean(level && levelId <= this.unlockedLevelCap);
+      return Boolean(getLevelById(levelId));
     }
     getActiveOptionsCount() {
       if (this.currentScreen === MENU_SCREENS.TITLE) {
@@ -7802,6 +8102,176 @@
         return SETTINGS_OPTIONS.length;
       }
       return 1;
+    }
+    handlePointer(event) {
+      if (!event || !Number.isFinite(event.x) || !Number.isFinite(event.y)) {
+        return { handled: false, cursor: "default" };
+      }
+      const px = event.x;
+      const py = event.y;
+      const isClick = event.type === "down" && event.button === 0;
+      const cx = CANVAS_WIDTH / 2;
+      const inRect = (x, y, w, h) => px >= x && px <= x + w && py >= y && py <= y + h;
+      if (this.currentScreen === MENU_SCREENS.TITLE) {
+        const options = this._getTitleOptions();
+        const compact = options.length > TITLE_OPTIONS.length;
+        const startY = compact ? 254 : 278;
+        const rowH = compact ? 45 : 52;
+        const boxW = 340;
+        const boxH = compact ? 38 : 42;
+        const x = cx - boxW / 2;
+        for (let i = 0; i < options.length; i += 1) {
+          const y = startY + i * rowH;
+          if (inRect(x, y, boxW, boxH)) {
+            if (this.titleIndex !== i) {
+              this.titleIndex = i;
+              this.selectedIndex = i;
+              this._announceCurrentFocus();
+            }
+            if (isClick) {
+              this._handleTitleInput({ isUp: false, isDown: false, isConfirm: true });
+            }
+            return { handled: true, cursor: "pointer" };
+          }
+        }
+        return { handled: false, cursor: "default" };
+      }
+      if (this.currentScreen === MENU_SCREENS.LEVEL_SELECT) {
+        const cols = 2;
+        const cardW = 396;
+        const cardH = 92;
+        const gapX = 24;
+        const gapY = 16;
+        const startX = cx - (cols * cardW + gapX) / 2;
+        const startY = 112;
+        for (let idx = 0; idx < LEVELS.length; idx += 1) {
+          const col = idx % cols;
+          const row = Math.floor(idx / cols);
+          const x = startX + col * (cardW + gapX);
+          const y = startY + row * (cardH + gapY);
+          if (inRect(x, y, cardW, cardH)) {
+            if (this.levelIndex !== idx) {
+              this.levelIndex = idx;
+              this.selectedIndex = idx;
+              this._announceCurrentFocus();
+            }
+            if (isClick) {
+              this._handleLevelSelectInput({
+                isUp: false,
+                isDown: false,
+                isLeft: false,
+                isRight: false,
+                isConfirm: true,
+                isBack: false
+              });
+            }
+            return { handled: true, cursor: "pointer" };
+          }
+        }
+        if (inRect(cx - 120, 442, 240, 38)) {
+          if (this.levelIndex !== LEVELS.length) {
+            this.levelIndex = LEVELS.length;
+            this.selectedIndex = LEVELS.length;
+            this._announceCurrentFocus();
+          }
+          if (isClick) {
+            this._navigateTo(MENU_SCREENS.TITLE);
+          }
+          return { handled: true, cursor: "pointer" };
+        }
+        return { handled: false, cursor: "default" };
+      }
+      if (this.currentScreen === MENU_SCREENS.HOW_TO_PLAY) {
+        if (inRect(cx - 120, 448, 240, 38)) {
+          if (isClick) {
+            this._navigateTo(MENU_SCREENS.TITLE);
+          }
+          return { handled: true, cursor: "pointer" };
+        }
+        return { handled: false, cursor: "default" };
+      }
+      if (this.currentScreen === MENU_SCREENS.SETTINGS) {
+        const boxW = 600;
+        const boxX = cx - boxW / 2;
+        const startY = 108;
+        const rowH = 44;
+        const rowHgt = 36;
+        for (let i = 0; i < SETTINGS_OPTIONS.length; i += 1) {
+          const y = startY + i * rowH;
+          if (inRect(boxX, y, boxW, rowHgt)) {
+            if (this.settingsIndex !== i) {
+              this.settingsIndex = i;
+              this.selectedIndex = i;
+              this._announceCurrentFocus();
+            }
+            const option = SETTINGS_OPTIONS[i];
+            if (isClick) {
+              if (option.type === "slider") {
+                const barX = boxX + 330;
+                const barW = 172;
+                if (px >= barX - 8 && px <= barX + barW + 8) {
+                  const ratio = Math.max(0, Math.min(1, (px - barX) / barW));
+                  const snapped = Math.round(ratio * 20) / 20;
+                  this._persistSettings({ [option.key]: snapped });
+                  this._announceCurrentFocus();
+                } else {
+                  const step = px >= boxX + boxW * 0.5 ? 0.1 : -0.1;
+                  this._persistSettings({ [option.key]: this.settings[option.key] + step });
+                  this._announceCurrentFocus();
+                }
+              } else {
+                this._handleSettingsInput({
+                  isUp: false,
+                  isDown: false,
+                  isLeft: false,
+                  isRight: false,
+                  isConfirm: true,
+                  isBack: false
+                });
+              }
+            }
+            return { handled: true, cursor: "pointer" };
+          }
+        }
+        return { handled: false, cursor: "default" };
+      }
+      if (this.currentScreen === MENU_SCREENS.CHAMBER_PREVIEW) {
+        if (this.onEnterChamber) {
+          if (inRect(cx - 135 - 120, 422, 240, 40)) {
+            if (this.previewIndex !== 0) {
+              this.previewIndex = 0;
+              this.selectedIndex = 0;
+              this._announceCurrentFocus();
+            }
+            if (isClick) {
+              this.onEnterChamber(this.previewLevelId, this.previewResumeRun);
+            }
+            return { handled: true, cursor: "pointer" };
+          }
+          if (inRect(cx + 135 - 120, 422, 240, 40)) {
+            if (this.previewIndex !== 1) {
+              this.previewIndex = 1;
+              this.selectedIndex = 1;
+              this._announceCurrentFocus();
+            }
+            if (isClick) {
+              const returnTarget = this.previousScreen === MENU_SCREENS.LEVEL_SELECT ? MENU_SCREENS.LEVEL_SELECT : MENU_SCREENS.TITLE;
+              this.previewResumeRun = null;
+              this._navigateTo(returnTarget);
+            }
+            return { handled: true, cursor: "pointer" };
+          }
+        } else if (inRect(cx - 125, 422, 250, 40)) {
+          if (isClick) {
+            const returnTarget = this.previousScreen === MENU_SCREENS.LEVEL_SELECT ? MENU_SCREENS.LEVEL_SELECT : MENU_SCREENS.TITLE;
+            this.previewResumeRun = null;
+            this._navigateTo(returnTarget);
+          }
+          return { handled: true, cursor: "pointer" };
+        }
+        return { handled: false, cursor: "default" };
+      }
+      return { handled: false, cursor: "default" };
     }
     /**
      * Handles a KeyboardEvent from window/canvas listeners, preventing browser scroll and Tab focus loss.
@@ -8037,8 +8507,9 @@
         ctx.restore();
       }
       ctx.save();
-      ctx.globalAlpha = eased;
-      ctx.translate(0, 12 * (1 - eased));
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = "transparent";
+      ctx.translate(0, Math.round(12 * (1 - eased)));
       this._renderScreen(ctx, this.currentScreen);
       ctx.restore();
     }
@@ -8084,15 +8555,15 @@
       ctx.stroke();
       ctx.restore();
       ctx.save();
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = "transparent";
       ctx.textAlign = "center";
-      ctx.shadowColor = "rgba(59, 232, 208, 0.35)";
-      ctx.shadowBlur = 18;
-      ctx.fillStyle = "#e6f6f3";
+      ctx.fillStyle = "#eefcf9";
       ctx.font = '700 44px "Segoe UI", system-ui, sans-serif';
       ctx.fillText("MYCELIUM PERISCOPE", cx, 202);
       ctx.restore();
       ctx.textAlign = "center";
-      ctx.fillStyle = "#86a4b8";
+      ctx.fillStyle = "#a8c2d4";
       ctx.font = '500 14px "Segoe UI", system-ui, sans-serif';
       ctx.fillText("SUBTERRANEAN STEALTH & OPTICAL PUZZLE ADVENTURE", cx, 230);
       const compact = options.length > TITLE_OPTIONS.length;
@@ -8131,11 +8602,11 @@
       ctx.fillStyle = "#3be8d0";
       ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
       ctx.fillText(activeOpt.hint, cx, compact ? 490 : 506);
-      this._renderFooterHint(ctx, "[W/S or ↑/↓] Navigate   •   [Enter / Space] Select   •   Keyboard-Only");
+      this._renderFooterHint(ctx, "[W/S or ↑/↓] Navigate   •   [Enter / Space / Click] Select   •   Keyboard & Mouse");
     }
     _renderLevelSelectScreen(ctx) {
       const cx = CANVAS_WIDTH / 2;
-      this._renderHeader(ctx, "SELECT CHAMBER", "Six Subterranean Vault Levels");
+      this._renderHeader(ctx, "SELECT CHAMBER", "All Six Subterranean Chambers Unlocked");
       const cols = 2;
       const cardW = 396;
       const cardH = 92;
@@ -8165,21 +8636,24 @@
         ctx.fillStyle = isSelected ? "#eefbf8" : unlocked ? "#d6e6f2" : "#7a8a9e";
         ctx.fillText(`0${lvl.id} · ${lvl.name}`, x + 18, y + 34);
         ctx.font = '400 13px "Segoe UI", system-ui, sans-serif';
-        ctx.fillStyle = unlocked ? "#8aa8bc" : "#5b687a";
+        ctx.fillStyle = "#b4c9d8";
         ctx.fillText(LEVEL_SUBTITLES[lvl.id] ?? "", x + 18, y + 58);
-        const badgeText = unlocked ? "UNLOCKED" : "LOCKED";
-        const badgeW = 82;
+        const timeSec = Math.max(60, Math.round(lvl.timeLimitSec ?? 180));
+        const mins = Math.floor(timeSec / 60);
+        const secs = String(timeSec % 60).padStart(2, "0");
+        const badgeText = `TIME ${mins}:${secs}`;
+        const badgeW = 90;
         const badgeX = x + cardW - badgeW - 14;
         const badgeY = y + 16;
         drawRoundedRect(ctx, badgeX, badgeY, badgeW, 22, 4);
-        ctx.fillStyle = unlocked ? "rgba(59, 232, 208, 0.16)" : "rgba(90, 102, 120, 0.16)";
+        ctx.fillStyle = "rgba(59, 232, 208, 0.16)";
         ctx.fill();
-        ctx.strokeStyle = unlocked ? "rgba(59, 232, 208, 0.55)" : "rgba(95, 110, 132, 0.45)";
+        ctx.strokeStyle = "rgba(59, 232, 208, 0.65)";
         ctx.lineWidth = 1;
         ctx.stroke();
         ctx.textAlign = "center";
-        ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
-        ctx.fillStyle = unlocked ? "#3be8d0" : "#7b8a9f";
+        ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = "#8efbf0";
         ctx.fillText(badgeText, badgeX + badgeW / 2, badgeY + 15);
         ctx.restore();
       });
@@ -8191,11 +8665,11 @@
         ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
         ctx.fillText(this.statusMessage, cx, 506);
       }
-      this._renderFooterHint(ctx, "[WASD / Arrows] Select Chamber   •   [Enter / Space] Confirm   •   [Esc] Back");
+      this._renderFooterHint(ctx, "[WASD / Arrows / Mouse] Select Chamber   •   [Enter / Space / Click] Confirm   •   [Esc] Back");
     }
     _renderHowToPlayScreen(ctx) {
       const cx = CANVAS_WIDTH / 2;
-      this._renderHeader(ctx, "HOW TO PLAY", "Field Manual & Keyboard Controls");
+      this._renderHeader(ctx, "HOW TO PLAY", "Field Manual, Keyboard & Mouse Controls");
       const leftX = 56;
       const panelY = 112;
       const leftW = 390;
@@ -8212,20 +8686,20 @@
       ctx.font = '600 16px "Segoe UI", system-ui, sans-serif';
       ctx.fillText("CORE MISSION & HAZARDS", leftX + 20, panelY + 32);
       const bullets = [
-        ["1. Scout Ahead", "Hold Tab/C + move to peek down dark halls safely."],
-        ["2. Manage Light", "Toggle F (Biolume Lantern): Dim hides, Bright reveals."],
-        ["3. Align Prisms", "Rotate Prism Stalks (Q/E) to bend light to Receptors."],
+        ["1. Scout Ahead", "Hold Tab/C or Right-Click to peek ahead cleanly."],
+        ["2. Manage Light", "Toggle F or HUD Lantern pill: Dim hides, Bright reveals."],
+        ["3. Align Prisms", "Press Q/E or Left/Right-Click reachable prisms (90°)."],
         ["4. Awaken Bridges", "Energized Receptors grow Hidden Hyphae Bridges."],
         ["5. Evade Sentries", "Stay out of vision cones; pillars block line of sight."],
-        ["6. Survive Hazards", "Time around EMP prism locks & sneak past Spore Pods."]
+        ["6. Survive & Beat Timer", "Time EMP locks, sneak past spores, beat the chamber clock."]
       ];
       let by = panelY + 64;
       for (const [head, body] of bullets) {
-        ctx.fillStyle = "#e2f4f0";
+        ctx.fillStyle = "#eafaf7";
         ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
         ctx.fillText(head, leftX + 20, by);
-        ctx.fillStyle = "#8ea6b9";
-        ctx.font = '400 12.5px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = "#b4c9d8";
+        ctx.font = '400 12px "Segoe UI", system-ui, sans-serif';
         ctx.fillText(body, leftX + 20, by + 17);
         by += 42;
       }
@@ -8234,28 +8708,28 @@
       const rightW = 436;
       ctx.save();
       drawRoundedRect(ctx, rightX, panelY, rightW, panelH, 8);
-      ctx.fillStyle = "rgba(10, 17, 27, 0.85)";
+      ctx.fillStyle = "rgba(10, 17, 27, 0.88)";
       ctx.fill();
-      ctx.strokeStyle = "rgba(59, 232, 208, 0.35)";
+      ctx.strokeStyle = "rgba(59, 232, 208, 0.45)";
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.textAlign = "left";
       ctx.fillStyle = "#3be8d0";
       ctx.font = '600 16px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText("KEYBOARD-ONLY CONTROLS", rightX + 20, panelY + 32);
+      ctx.fillText("KEYBOARD & MOUSE CONTROLS", rightX + 20, panelY + 32);
       let ry = panelY + 62;
       for (const [keys, desc] of CONTROL_ROWS) {
-        ctx.fillStyle = "#f5b642";
-        ctx.font = '600 12.5px "Consolas", "Courier New", monospace';
+        ctx.fillStyle = "#ffc759";
+        ctx.font = '600 12px "Consolas", "Courier New", monospace';
         ctx.fillText(keys, rightX + 20, ry);
-        ctx.fillStyle = "#c8dae8";
-        ctx.font = '400 12.5px "Segoe UI", system-ui, sans-serif';
-        ctx.fillText(desc, rightX + 168, ry);
+        ctx.fillStyle = "#dbe8f2";
+        ctx.font = '400 12px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(desc, rightX + 188, ry);
         ry += 28;
       }
       ctx.restore();
       this._renderButton(ctx, cx, 448, 240, 38, "Back to Title", true);
-      this._renderFooterHint(ctx, "[Enter / Space / Esc / Backspace] Return to Title");
+      this._renderFooterHint(ctx, "[Enter / Space / Esc / Click Back] Return to Title");
     }
     _renderSettingsScreen(ctx) {
       const cx = CANVAS_WIDTH / 2;
@@ -8317,12 +8791,12 @@
       });
       const storageNote = this.statusMessage ? this.statusMessage : this.storagePersisted ? "Preferences saved automatically to local browser storage." : "Storage restricted — preferences active for this session.";
       ctx.textAlign = "center";
-      ctx.fillStyle = this.statusMessage ? "#7fffee" : "#a8bdcd";
-      ctx.font = '400 12.5px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = this.statusMessage ? "#8efbf0" : "#b8cedd";
+      ctx.font = '400 13px "Segoe UI", system-ui, sans-serif';
       ctx.fillText(storageNote, cx, 480, 900);
       this._renderFooterHint(
         ctx,
-        "[↑/↓ or W/S] Select   •   [←/→ or A/D] Adjust   •   [Enter / Space] Toggle   •   [Esc] Back"
+        "[↑/↓ or Hover] Select   •   [←/→ or Click Bar] Adjust   •   [Enter / Click] Toggle   •   [Esc] Back"
       );
     }
     _renderChamberPreviewScreen(ctx) {
@@ -8358,9 +8832,15 @@
         cx,
         y + 134
       );
-      ctx.fillStyle = "#7e96aa";
-      ctx.font = '400 13px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText("Move with WASD/Arrows, rotate prisms with Q/E, hold Shift to Sneak, Tab/C to Peek.", cx, y + 164);
+      ctx.fillStyle = "#b9cfe0";
+      ctx.font = '500 14px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText("Move with WASD/Arrows or Click Ground · Rotate prisms (Q/E or Click) · Beat timer.", cx, y + 164);
+      const timeSec = Math.max(60, Math.round(lvl.timeLimitSec ?? 180));
+      const mins = Math.floor(timeSec / 60);
+      const secs = String(timeSec % 60).padStart(2, "0");
+      ctx.fillStyle = "#ffd178";
+      ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(`Chamber Time Limit: ${mins}:${secs}`, cx, y + 194);
       ctx.restore();
       if (this.onEnterChamber) {
         this._renderButton(
@@ -8373,7 +8853,7 @@
           this.previewIndex === 0
         );
         this._renderButton(ctx, cx + 135, 422, 240, 40, "Return to Menu", this.previewIndex === 1);
-        this._renderFooterHint(ctx, "[←/→ or ↑/↓] Choose   •   [Enter / Space] Confirm   •   [Esc] Back");
+        this._renderFooterHint(ctx, "[←/→ or Hover] Choose   •   [Enter / Space / Click] Confirm   •   [Esc] Back");
       } else {
         this._renderButton(ctx, cx, 422, 250, 40, "Return to Menu", true);
         this._renderFooterHint(ctx, "[Enter / Space / Esc] Return");
@@ -8382,14 +8862,16 @@
     _renderHeader(ctx, title, subtitle) {
       const cx = CANVAS_WIDTH / 2;
       ctx.save();
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = "transparent";
       ctx.textAlign = "center";
-      ctx.fillStyle = "#e6f6f3";
+      ctx.fillStyle = "#eefcf9";
       ctx.font = '700 28px "Segoe UI", system-ui, sans-serif';
       ctx.fillText(title, cx, 58);
-      ctx.fillStyle = "#a8bdcd";
+      ctx.fillStyle = "#b9cfe0";
       ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
       ctx.fillText(subtitle, cx, 82);
-      ctx.strokeStyle = "rgba(59, 232, 208, 0.25)";
+      ctx.strokeStyle = "rgba(59, 232, 208, 0.35)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(cx - 210, 94);
@@ -8399,30 +8881,34 @@
     }
     _renderButton(ctx, cx, y, w, h, label, isSelected) {
       ctx.save();
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = "transparent";
       drawRoundedRect(ctx, cx - w / 2, y, w, h, 7);
-      ctx.fillStyle = isSelected ? "rgba(20, 48, 58, 0.9)" : "rgba(11, 18, 28, 0.78)";
+      ctx.fillStyle = isSelected ? "rgba(20, 48, 58, 0.94)" : "rgba(11, 18, 28, 0.84)";
       ctx.fill();
-      ctx.strokeStyle = isSelected ? "#3be8d0" : "rgba(46, 72, 92, 0.7)";
+      ctx.strokeStyle = isSelected ? "#3be8d0" : "rgba(62, 92, 114, 0.8)";
       ctx.lineWidth = isSelected ? 1.8 : 1;
       ctx.stroke();
       ctx.textAlign = "center";
       ctx.font = '600 15px "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = isSelected ? "#eafffb" : "#9ab2c6";
-      ctx.fillText(isSelected ? `›  ${label}  ‹` : label, cx, y + h / 2 + 5);
+      ctx.fillStyle = isSelected ? "#eefcf9" : "#c2d5e4";
+      ctx.fillText(isSelected ? `›  ${label}  ‹` : label, cx, Math.round(y + h / 2 + 5));
       ctx.restore();
     }
     _renderFooterHint(ctx, text) {
       ctx.save();
-      ctx.fillStyle = "rgba(7, 11, 18, 0.8)";
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = "transparent";
+      ctx.fillStyle = "rgba(7, 11, 18, 0.92)";
       ctx.fillRect(0, CANVAS_HEIGHT - 34, CANVAS_WIDTH, 34);
-      ctx.strokeStyle = "rgba(40, 68, 86, 0.55)";
+      ctx.strokeStyle = "rgba(52, 86, 108, 0.65)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, CANVAS_HEIGHT - 34);
       ctx.lineTo(CANVAS_WIDTH, CANVAS_HEIGHT - 34);
       ctx.stroke();
       ctx.textAlign = "center";
-      ctx.fillStyle = this.settings.highContrast ? "#ffffff" : "#c1d0dd";
+      ctx.fillStyle = this.settings.highContrast ? "#ffffff" : "#d2e2ee";
       ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
       ctx.fillText(text, CANVAS_WIDTH / 2, CANVAS_HEIGHT - 12);
       ctx.restore();
@@ -8822,20 +9308,43 @@
       exitPortal: createExitPortal(rawPortal)
     };
   }
-  function renderPlaceholderOverlay(ctx, title, subtitle, hint) {
+  function renderOverlayButton(ctx, cx, y, w, h, label, hovered) {
     ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = "transparent";
+    ctx.fillStyle = hovered ? "rgba(20, 52, 64, 0.96)" : "rgba(11, 20, 32, 0.9)";
+    ctx.fillRect(cx - w / 2, y, w, h);
+    ctx.strokeStyle = hovered ? "#5cf5df" : "rgba(66, 118, 138, 0.78)";
+    ctx.lineWidth = hovered ? 1.8 : 1.1;
+    ctx.strokeRect(cx - w / 2, y, w, h);
+    ctx.textAlign = "center";
+    ctx.fillStyle = hovered ? "#eefcf9" : "#d2e4f0";
+    ctx.font = '600 14px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(hovered ? `›  ${label}  ‹` : label, cx, Math.round(y + h / 2 + 5));
+    ctx.restore();
+  }
+  function renderPlaceholderOverlay(ctx, title, subtitle, hint, buttons = null, hoveredBtnIndex = -1) {
+    ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = "transparent";
     ctx.fillStyle = "#070a10";
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
     ctx.textAlign = "center";
-    ctx.fillStyle = "#3be8d0";
+    ctx.fillStyle = "#5cf5df";
     ctx.font = '700 28px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(title, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 24);
-    ctx.fillStyle = "#9bb6c9";
+    ctx.fillText(title, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 54);
+    ctx.fillStyle = "#dbe9f4";
     ctx.font = '400 15px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(subtitle, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 10);
-    ctx.fillStyle = "#7f95aa";
+    ctx.fillText(subtitle, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 18);
+    if (Array.isArray(buttons)) {
+      for (let i = 0; i < buttons.length; i += 1) {
+        const btn = buttons[i];
+        renderOverlayButton(ctx, btn.cx, btn.y, btn.w, btn.h, btn.label, hoveredBtnIndex === i);
+      }
+    }
+    ctx.fillStyle = "#adc4d6";
     ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(hint, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 46);
+    ctx.fillText(hint, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 96);
     ctx.restore();
   }
   function renderFatalError(ctx, message) {
@@ -8849,7 +9358,51 @@
       "Check browser console for details."
     );
   }
-  function registerApplicationStates(stateMachine, { menuManager, input, player, camera, renderer, worldState, audioEngine, sfx, saveManager, announce }) {
+  function registerApplicationStates(stateMachine, { menuManager, input, player, camera, renderer, worldState, audioEngine, sfx, saveManager, announce, canvas }) {
+    const combinedMoveVector = { x: 0, y: 0 };
+    const combinedInputProxy = {
+      isDown: (action) => {
+        if (input.isDown(action)) {
+          return true;
+        }
+        if (action === "PEEK" && input.isRightDown() && !worldState.hoveredPrism) {
+          return true;
+        }
+        return false;
+      },
+      wasPressed: (action) => input.wasPressed(action),
+      getMoveVector: () => {
+        const kb = input.getMoveVector();
+        if (kb.x !== 0 || kb.y !== 0) {
+          return kb;
+        }
+        if (input.isLeftDown() && worldState.pointerMoveEnabled) {
+          const ptr = input.getPointer();
+          const worldPt = camera.screenToWorld(ptr.x, ptr.y);
+          const dx = worldPt.x - player.x;
+          const dy = worldPt.y - player.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 8) {
+            combinedMoveVector.x = dx / dist;
+            combinedMoveVector.y = dy / dist;
+            return combinedMoveVector;
+          }
+        }
+        if (input.isRightDown() && !worldState.hoveredPrism) {
+          const ptr = input.getPointer();
+          const worldPt = camera.screenToWorld(ptr.x, ptr.y);
+          const dx = worldPt.x - player.x;
+          const dy = worldPt.y - player.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 6) {
+            combinedMoveVector.x = dx / dist;
+            combinedMoveVector.y = dy / dist;
+            return combinedMoveVector;
+          }
+        }
+        return ZERO_MOVE_VECTOR;
+      }
+    };
     const peekAnchorInput = {
       isDown: (action) => action === "SNEAK" && input.isDown("SNEAK"),
       wasPressed: (action) => action === "LANTERN" && input.wasPressed("LANTERN"),
@@ -8863,7 +9416,23 @@
     let failInfo = {
       levelId: 1,
       levelName: "The Fungal Entrance",
-      reason: "Spotted and intercepted by a Spore-Watcher Sentry."
+      reason: "Spotted and intercepted by a Spore-Watcher Sentry.",
+      timedOut: false
+    };
+    let overlayHoverIdx = -1;
+    const setCursor = (cursor) => {
+      if (canvas && canvas.style) {
+        canvas.style.cursor = cursor;
+      }
+    };
+    const findHoveredButton = (buttons, x, y) => {
+      for (let i = 0; i < buttons.length; i += 1) {
+        const b = buttons[i];
+        if (x >= b.cx - b.w / 2 && x <= b.cx + b.w / 2 && y >= b.y && y <= b.y + b.h) {
+          return i;
+        }
+      }
+      return -1;
     };
     const frameEvents = [];
     const sentryUpdateContext = { tilemap: null };
@@ -8871,7 +9440,7 @@
       target: player,
       worldWidth: CANVAS_WIDTH,
       worldHeight: CANVAS_HEIGHT,
-      input,
+      input: combinedInputProxy,
       screenShakeEnabled: true
     };
     const renderFrameOptions = {
@@ -8888,18 +9457,25 @@
     const menuStateHandler = {
       enter: () => {
         input.clear();
+        setCursor("default");
       },
       exit: () => {
         input.clear();
       },
       handleKeyDown: (event) => menuManager.handleKeyDown(event),
+      handlePointer: (event) => {
+        const res = menuManager.handlePointer(event);
+        setCursor(res?.cursor ?? "default");
+        return Boolean(res?.handled);
+      },
       update: (dt) => menuManager.update(dt),
       render: (ctx) => menuManager.render(ctx)
     };
     stateMachine.register(GAME_STATES.TITLE, menuStateHandler);
     stateMachine.register(GAME_STATES.LEVEL_SELECT, menuStateHandler);
-    const initializeChamber = (level, { checkpoint = null, elapsedSec = 0 } = {}) => {
+    const initializeChamber = (level, { checkpoint = null, elapsedSec = 0, timeRemainingSec = null } = {}) => {
       const hydrated = hydrateChamberWorld(level);
+      const limit = typeof level?.timeLimitSec === "number" && level.timeLimitSec > 0 ? level.timeLimitSec : 180;
       worldState.level = level;
       worldState.tilemap = hydrated.tilemap;
       worldState.emitters = hydrated.emitters;
@@ -8914,6 +9490,10 @@
       worldState.emp = createEmpState(level);
       worldState.activeCheckpoint = checkpoint;
       worldState.runElapsedSec = elapsedSec;
+      worldState.timeRemainingSec = typeof timeRemainingSec === "number" && Number.isFinite(timeRemainingSec) ? Math.max(0, timeRemainingSec) : Math.max(20, limit - elapsedSec);
+      worldState.hoveredHudId = null;
+      worldState.hoveredPrism = null;
+      worldState.pointerMoveEnabled = false;
       worldState.runSaveTimer = 0;
       worldState.footstepTimer = 0;
       worldState.audioActiveReceptors = new Set(
@@ -8996,18 +9576,95 @@
               };
             }
           }
+          const limit = typeof level?.timeLimitSec === "number" && level.timeLimitSec > 0 ? level.timeLimitSec : 180;
+          let restoredRemaining = null;
+          if (keepCheckpoint) {
+            restoredRemaining = failInfo.timedOut ? Math.max(45, Math.round(limit * 0.5)) : Math.max(30, worldState.timeRemainingSec);
+          }
           initializeChamber(level, {
             checkpoint,
-            elapsedSec: keepCheckpoint ? worldState.runElapsedSec : resumeRun?.elapsedSec ?? 0
+            elapsedSec: keepCheckpoint ? worldState.runElapsedSec : resumeRun?.elapsedSec ?? 0,
+            timeRemainingSec: restoredRemaining
           });
           persistCurrentRun();
         }
+        setCursor("crosshair");
       },
       exit: () => {
         input.clear();
         player.stopMotion();
         player.isPeeking = false;
         camera.isPeeking = false;
+        worldState.pointerMoveEnabled = false;
+        worldState.hoveredHudId = null;
+        worldState.hoveredPrism = null;
+      },
+      handlePointer: (event) => {
+        if (!event) {
+          return false;
+        }
+        if (event.type === "leave") {
+          worldState.hoveredHudId = null;
+          worldState.hoveredPrism = null;
+          worldState.pointerMoveEnabled = false;
+          setCursor("default");
+          return false;
+        }
+        const hudButtons = getHudButtons(worldState);
+        let hudHit = null;
+        for (let i = 0; i < hudButtons.length; i += 1) {
+          const b = hudButtons[i];
+          if (event.x >= b.x && event.x <= b.x + b.w && event.y >= b.y && event.y <= b.y + b.h) {
+            hudHit = b.id;
+            break;
+          }
+        }
+        worldState.hoveredHudId = hudHit;
+        const worldPt = camera.screenToWorld(event.x, event.y);
+        const hoveredPrism = findHoveredReachablePrism(
+          player,
+          worldState.prisms,
+          worldPt,
+          worldState.tilemap
+        );
+        worldState.hoveredPrism = hoveredPrism;
+        if (event.type === "down" && event.button === 0) {
+          if (hudHit === "pause") {
+            persistCurrentRun();
+            stateMachine.transition(GAME_STATES.PAUSED);
+            return true;
+          }
+          if (hudHit === "mute") {
+            const muted = audioEngine.toggleMute();
+            menuManager.setMuted(muted);
+            sfx.processEvents([{ type: "muteToggle" }], worldState);
+            announce(muted ? "Audio muted." : "Audio unmuted.");
+            worldState.pointerMoveEnabled = false;
+            return true;
+          }
+          if (hudHit === "lantern") {
+            player.toggleLantern();
+            worldState.pointerMoveEnabled = false;
+            return true;
+          }
+          if (hudHit === "emp") {
+            const fired = activatePlayerEmp(worldState);
+            if (fired) {
+              renderer.emitEmpBurst(player.x, player.y);
+              sfx.processEvents([{ type: "empPlayer", x: player.x }], worldState);
+              if (menuManager.settings.screenShake && !menuManager.settings.reducedMotion) {
+                camera.addShake(0.28);
+              }
+            }
+            worldState.pointerMoveEnabled = false;
+            return true;
+          }
+          worldState.pointerMoveEnabled = !hoveredPrism;
+        } else if (event.type === "up" && event.button === 0) {
+          worldState.pointerMoveEnabled = false;
+        }
+        setCursor(hudHit || hoveredPrism ? "pointer" : "crosshair");
+        return Boolean(hudHit || hoveredPrism);
       },
       update: (dt) => {
         sfx.update(dt);
@@ -9023,6 +9680,20 @@
           return;
         }
         worldState.runElapsedSec += dt;
+        worldState.timeRemainingSec = Math.max(0, worldState.timeRemainingSec - dt);
+        if (worldState.timeRemainingSec === 0) {
+          frameEvents.length = 0;
+          frameEvents.push({ type: "capture", x: player.x });
+          sfx.processEvents(frameEvents, worldState);
+          frameEvents.length = 0;
+          stateMachine.transition(GAME_STATES.FAIL, {
+            levelId: worldState.level?.id ?? 1,
+            levelName: worldState.level?.name ?? "The Fungal Entrance",
+            reason: "Chamber time limit expired before reaching the Exit Portal.",
+            timedOut: true
+          });
+          return;
+        }
         worldState.runSaveTimer += dt;
         if (worldState.runSaveTimer >= 5) {
           worldState.runSaveTimer %= 5;
@@ -9034,10 +9705,14 @@
         const tilemap = worldState.tilemap;
         const prisms = worldState.prisms;
         const bridges = worldState.bridges;
+        const ptr = input.getPointer();
+        const pointerWorld = ptr?.inside ? camera.screenToWorld(ptr.x, ptr.y) : null;
+        const hoveredPrism = pointerWorld ? findHoveredReachablePrism(player, prisms, pointerWorld, tilemap) : null;
+        worldState.hoveredPrism = hoveredPrism;
         frameEvents.length = 0;
-        const peeking = input.isDown("PEEK");
+        const peeking = input.isDown("PEEK") || input.isRightDown() && !hoveredPrism;
         player.isPeeking = peeking;
-        player.update(dt, peeking ? peekAnchorInput : input, {
+        player.update(dt, peeking ? peekAnchorInput : combinedInputProxy, {
           tilemap,
           prisms,
           activeBridges: bridges
@@ -9055,7 +9730,13 @@
         } else {
           worldState.footstepTimer = 0;
         }
-        const interaction = handlePrismInteraction(player, prisms, peeking ? null : input, tilemap);
+        const interaction = handlePrismInteraction(
+          player,
+          prisms,
+          peeking ? null : input,
+          tilemap,
+          pointerWorld
+        );
         if (interaction?.rotated) {
           frameEvents.push({
             type: "prismRotated",
@@ -9208,14 +9889,34 @@
       },
       render: (ctx) => renderGameFrame(ctx)
     });
+    const pauseButtons = [
+      { cx: CANVAS_WIDTH / 2 - 120, y: CANVAS_HEIGHT / 2 + 12, w: 210, h: 38, label: "Resume Game" },
+      { cx: CANVAS_WIDTH / 2 + 120, y: CANVAS_HEIGHT / 2 + 12, w: 210, h: 38, label: "Return to Title" }
+    ];
     stateMachine.register(GAME_STATES.PAUSED, {
       enter: () => {
         input.clear();
         player.stopMotion();
         player.isPeeking = false;
         camera.isPeeking = false;
+        overlayHoverIdx = 0;
+        setCursor("default");
       },
       exit: () => input.clear(),
+      handlePointer: (event) => {
+        const idx = findHoveredButton(pauseButtons, event.x, event.y);
+        overlayHoverIdx = idx >= 0 ? idx : overlayHoverIdx;
+        setCursor(idx >= 0 ? "pointer" : "default");
+        if (event.type === "down" && event.button === 0 && idx >= 0) {
+          if (idx === 0) {
+            stateMachine.transition(GAME_STATES.PLAYING);
+          } else {
+            stateMachine.transition(GAME_STATES.TITLE);
+          }
+          return true;
+        }
+        return idx >= 0;
+      },
       update: () => {
         if (input.wasPressed("PAUSE")) {
           stateMachine.transition(GAME_STATES.PLAYING);
@@ -9226,18 +9927,37 @@
       render: (ctx) => {
         renderGameFrame(ctx);
         ctx.save();
-        ctx.fillStyle = "rgba(4, 6, 11, 0.72)";
+        ctx.shadowBlur = 0;
+        ctx.shadowColor = "transparent";
+        ctx.fillStyle = "rgba(4, 6, 11, 0.78)";
         ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+        ctx.fillStyle = "rgba(8, 13, 22, 0.94)";
+        ctx.fillRect(CANVAS_WIDTH / 2 - 260, CANVAS_HEIGHT / 2 - 78, 520, 168);
+        ctx.strokeStyle = "rgba(59, 232, 208, 0.55)";
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(CANVAS_WIDTH / 2 - 260, CANVAS_HEIGHT / 2 - 78, 520, 168);
         ctx.textAlign = "center";
-        ctx.fillStyle = "#3be8d0";
+        ctx.fillStyle = "#5cf5df";
         ctx.font = '700 28px "Segoe UI", system-ui, sans-serif';
-        ctx.fillText("PAUSED", CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 18);
-        ctx.fillStyle = "#9bb6c9";
-        ctx.font = '500 14px "Segoe UI", system-ui, sans-serif';
-        ctx.fillText("[Esc / P] Resume   •   [Enter / Space] Return to Title", CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 18);
+        ctx.fillText("PAUSED", CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 30);
+        for (let i = 0; i < pauseButtons.length; i += 1) {
+          const b = pauseButtons[i];
+          renderOverlayButton(ctx, b.cx, b.y, b.w, b.h, b.label, overlayHoverIdx === i);
+        }
+        ctx.fillStyle = "#b9cfe0";
+        ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(
+          "[Esc / P] Resume   •   [Enter / Space] Title   •   Click Button",
+          CANVAS_WIDTH / 2,
+          CANVAS_HEIGHT / 2 + 76
+        );
         ctx.restore();
       }
     });
+    const clearButtons = [
+      { cx: CANVAS_WIDTH / 2 - 125, y: CANVAS_HEIGHT / 2 + 24, w: 220, h: 40, label: "Continue" },
+      { cx: CANVAS_WIDTH / 2 + 125, y: CANVAS_HEIGHT / 2 + 24, w: 220, h: 40, label: "Return to Title" }
+    ];
     stateMachine.register(GAME_STATES.CHAMBER_CLEAR, {
       enter: (_prev, payload) => {
         input.clear();
@@ -9250,8 +9970,29 @@
           levelName: level.name,
           nextLevelId: level.id < getTotalLevels() ? level.id + 1 : null
         };
+        clearButtons[0].label = clearedChamberInfo.nextLevelId ? "Next Chamber" : "Campaign Victory";
+        overlayHoverIdx = 0;
+        setCursor("default");
       },
       exit: () => input.clear(),
+      handlePointer: (event) => {
+        const idx = findHoveredButton(clearButtons, event.x, event.y);
+        overlayHoverIdx = idx >= 0 ? idx : overlayHoverIdx;
+        setCursor(idx >= 0 ? "pointer" : "default");
+        if (event.type === "down" && event.button === 0 && idx >= 0) {
+          if (idx === 0) {
+            if (clearedChamberInfo.nextLevelId) {
+              stateMachine.transition(GAME_STATES.PLAYING, { levelId: clearedChamberInfo.nextLevelId });
+            } else {
+              stateMachine.transition(GAME_STATES.WIN);
+            }
+          } else {
+            stateMachine.transition(GAME_STATES.TITLE);
+          }
+          return true;
+        }
+        return idx >= 0;
+      },
       update: () => {
         if (input.wasPressed("CONFIRM")) {
           if (clearedChamberInfo.nextLevelId) {
@@ -9268,13 +10009,32 @@
       render: (ctx) => renderPlaceholderOverlay(
         ctx,
         `CHAMBER 0${clearedChamberInfo.levelId} CLEARED`,
-        clearedChamberInfo.nextLevelId ? `${clearedChamberInfo.levelName} complete! Chamber 0${clearedChamberInfo.nextLevelId} unlocked.` : `${clearedChamberInfo.levelName} complete! The campaign is complete.`,
-        clearedChamberInfo.nextLevelId ? "[Enter / Space] Continue   •   [Esc / P] Return to Title" : "[Enter / Space] Victory   •   [Esc / P] Return to Title"
+        clearedChamberInfo.nextLevelId ? `${clearedChamberInfo.levelName} complete! Chamber 0${clearedChamberInfo.nextLevelId} awaits.` : `${clearedChamberInfo.levelName} complete! The campaign is complete.`,
+        clearedChamberInfo.nextLevelId ? "[Enter / Space / Click] Next Chamber   •   [Esc / P] Title" : "[Enter / Space / Click] Victory   •   [Esc / P] Title",
+        clearButtons,
+        overlayHoverIdx
       )
     });
+    const winButtons = [
+      { cx: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 + 24, w: 240, h: 40, label: "Return to Title" }
+    ];
     stateMachine.register(GAME_STATES.WIN, {
-      enter: () => input.clear(),
+      enter: () => {
+        input.clear();
+        overlayHoverIdx = 0;
+        setCursor("default");
+      },
       exit: () => input.clear(),
+      handlePointer: (event) => {
+        const idx = findHoveredButton(winButtons, event.x, event.y);
+        overlayHoverIdx = idx >= 0 ? idx : overlayHoverIdx;
+        setCursor(idx >= 0 ? "pointer" : "default");
+        if (event.type === "down" && event.button === 0 && idx === 0) {
+          stateMachine.transition(GAME_STATES.TITLE);
+          return true;
+        }
+        return idx >= 0;
+      },
       update: () => {
         if (input.wasPressed("CONFIRM") || input.wasPressed("PAUSE")) {
           stateMachine.transition(GAME_STATES.TITLE);
@@ -9284,9 +10044,15 @@
         ctx,
         "MYCELIUM CORE RESTORED",
         "All six chambers complete. Campaign progress saved.",
-        "[Enter / Space / Esc] Return to Title"
+        "[Enter / Space / Esc / Click] Return to Title",
+        winButtons,
+        overlayHoverIdx
       )
     });
+    const failButtons = [
+      { cx: CANVAS_WIDTH / 2 - 125, y: CANVAS_HEIGHT / 2 + 34, w: 220, h: 38, label: "Retry Chamber" },
+      { cx: CANVAS_WIDTH / 2 + 125, y: CANVAS_HEIGHT / 2 + 34, w: 220, h: 38, label: "Return to Title" }
+    ];
     stateMachine.register(GAME_STATES.FAIL, {
       enter: (_prev, payload) => {
         input.clear();
@@ -9296,14 +10062,31 @@
         failInfo = {
           levelId: payload?.levelId ?? worldState.level?.id ?? 1,
           levelName: payload?.levelName ?? worldState.level?.name ?? "The Fungal Entrance",
-          reason: payload?.reason || "Spotted and intercepted by a Spore-Watcher Sentry."
+          reason: payload?.reason || "Spotted and intercepted by a Spore-Watcher Sentry.",
+          timedOut: Boolean(payload?.timedOut)
         };
+        overlayHoverIdx = 0;
+        setCursor("default");
         persistCurrentRun();
         announce(
-          `Scout compromised in ${failInfo.levelName}. ${failInfo.reason} Press R, Enter, or Space to retry, or Escape to return to title.`
+          `Scout compromised in ${failInfo.levelName}. ${failInfo.reason} Press R, Enter, Space, or click Retry to retry, or Escape to return to title.`
         );
       },
       exit: () => input.clear(),
+      handlePointer: (event) => {
+        const idx = findHoveredButton(failButtons, event.x, event.y);
+        overlayHoverIdx = idx >= 0 ? idx : overlayHoverIdx;
+        setCursor(idx >= 0 ? "pointer" : "default");
+        if (event.type === "down" && event.button === 0 && idx >= 0) {
+          if (idx === 0) {
+            stateMachine.transition(GAME_STATES.PLAYING, { levelId: failInfo.levelId });
+          } else {
+            stateMachine.transition(GAME_STATES.TITLE);
+          }
+          return true;
+        }
+        return idx >= 0;
+      },
       update: () => {
         if (input.wasPressed("RESTART") || input.wasPressed("CONFIRM")) {
           stateMachine.transition(GAME_STATES.PLAYING, { levelId: failInfo.levelId });
@@ -9314,33 +10097,39 @@
       render: (ctx) => {
         renderGameFrame(ctx, null);
         ctx.save();
-        ctx.fillStyle = "rgba(14, 4, 8, 0.78)";
+        ctx.shadowBlur = 0;
+        ctx.shadowColor = "transparent";
+        ctx.fillStyle = "rgba(14, 4, 8, 0.8)";
         ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-        ctx.fillStyle = "rgba(8, 10, 16, 0.9)";
-        ctx.fillRect(CANVAS_WIDTH / 2 - 270, CANVAS_HEIGHT / 2 - 86, 540, 172);
-        ctx.strokeStyle = "rgba(255, 90, 95, 0.55)";
+        ctx.fillStyle = "rgba(8, 10, 16, 0.94)";
+        ctx.fillRect(CANVAS_WIDTH / 2 - 280, CANVAS_HEIGHT / 2 - 96, 560, 206);
+        ctx.strokeStyle = "rgba(255, 90, 95, 0.65)";
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(CANVAS_WIDTH / 2 - 270, CANVAS_HEIGHT / 2 - 86, 540, 172);
+        ctx.strokeRect(CANVAS_WIDTH / 2 - 280, CANVAS_HEIGHT / 2 - 96, 560, 206);
         ctx.textAlign = "center";
-        ctx.fillStyle = "#ff5a5f";
-        ctx.font = '800 26px "Segoe UI", system-ui, sans-serif';
-        ctx.fillText("SCOUT COMPROMISED", CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 36);
-        ctx.fillStyle = "#d3e1ee";
-        ctx.font = '600 13.5px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = "#ff666b";
+        ctx.font = '700 26px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText("SCOUT COMPROMISED", CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 48);
+        ctx.fillStyle = "#e2eff8";
+        ctx.font = '600 14px "Segoe UI", system-ui, sans-serif';
         ctx.fillText(
           `Chamber 0${failInfo.levelId} · ${failInfo.levelName}`,
           CANVAS_WIDTH / 2,
-          CANVAS_HEIGHT / 2 - 6
+          CANVAS_HEIGHT / 2 - 18
         );
-        ctx.fillStyle = "#9bb6c9";
+        ctx.fillStyle = "#c0d4e3";
         ctx.font = '400 13px "Segoe UI", system-ui, sans-serif';
-        ctx.fillText(failInfo.reason, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 18);
-        ctx.fillStyle = "#3be8d0";
-        ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(failInfo.reason, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 8, 520);
+        for (let i = 0; i < failButtons.length; i += 1) {
+          const b = failButtons[i];
+          renderOverlayButton(ctx, b.cx, b.y, b.w, b.h, b.label, overlayHoverIdx === i);
+        }
+        ctx.fillStyle = "#b9cfe0";
+        ctx.font = '500 12px "Segoe UI", system-ui, sans-serif';
         ctx.fillText(
-          "[R / Enter / Space] Retry Chamber   •   [Esc / P] Return to Title",
+          "[R / Enter / Space / Click] Retry   •   [Esc / P] Return to Title",
           CANVAS_WIDTH / 2,
-          CANVAS_HEIGHT / 2 + 58
+          CANVAS_HEIGHT / 2 + 94
         );
         ctx.restore();
       }
@@ -9380,6 +10169,10 @@
       emp: createEmpState(initialLevel),
       activeCheckpoint: null,
       runElapsedSec: 0,
+      timeRemainingSec: initialLevel?.timeLimitSec ?? 180,
+      hoveredHudId: null,
+      hoveredPrism: null,
+      pointerMoveEnabled: false,
       runSaveTimer: 0,
       footstepTimer: 0,
       audioActiveReceptors: /* @__PURE__ */ new Set(),
@@ -9463,7 +10256,8 @@
       audioEngine,
       sfx,
       saveManager,
-      announce
+      announce,
+      canvas
     });
     input.setRawKeyListener((event) => {
       audioEngine.unlock();
@@ -9478,6 +10272,12 @@
         announce(`High-Contrast Mode ${enabled ? "enabled" : "disabled"}.`);
       }
       stateMachine.handleKeyDown(event);
+    });
+    input.setRawPointerListener((event) => {
+      if (event.type === "down") {
+        audioEngine.unlock();
+      }
+      stateMachine.handlePointer(event);
     });
     const engine = new Engine({
       canvas,

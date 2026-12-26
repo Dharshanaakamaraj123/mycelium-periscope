@@ -12,6 +12,7 @@ export const level4 = {
   id: 4,
   name: 'The EMP Chambers',
   status: 'playable',
+  timeLimitSec: 360,
   introHint:
     'Time prism alignments between EMP shockwaves, use insulated (=) alcoves as cover, and trigger [X] EMP to stun Sentries.',
   palette: {
@@ -40,7 +41,7 @@ export const level4 = {
     '#....#########..##..##.......#',
     '#..=.....#......~~.......O...#',
     '#.....O..#..K...~~...........#',
-    '#........#......~~...........#',
+    '#........#.......~...........#',
     '##############################',
   ],
   spawn: { col: 2, row: 11, facing: 0 },
